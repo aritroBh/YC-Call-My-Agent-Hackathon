@@ -113,9 +113,19 @@ export async function markPaymentPaidByProviderId(
   return updated;
 }
 
+/**
+ * Notify Sponge payment provider.
+ *
+ * NOTE: In the current hackathon build, Sponge is configured as a mock/stub.
+ * When SPONGE_API_KEY and SPONGE_BASE_URL are set, this calls the real
+ * Sponge /payments/confirm endpoint. Otherwise it returns mock.
+ *
+ * Do not claim "real Sponge integration" unless both env vars are set
+ * and the endpoint returns HTTP 200.
+ */
 export async function notifySpongeIfConfigured(payload: Record<string, unknown>) {
   if (!env.SPONGE_API_KEY || !env.SPONGE_BASE_URL) {
-    return { status: "mock" as const };
+    return { status: "mock" as const, source: "mock" as const };
   }
 
   const response = await fetch(`${env.SPONGE_BASE_URL}/payments/confirm`, {
@@ -132,5 +142,5 @@ export async function notifySpongeIfConfigured(payload: Record<string, unknown>)
     throw new Error(`Sponge HTTP ${response.status}`);
   }
 
-  return { status: "sent" as const };
+  return { status: "sent" as const, source: "live" as const };
 }

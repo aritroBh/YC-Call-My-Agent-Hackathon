@@ -72,23 +72,23 @@ export class OutboundAgent {
         });
 
         const config = {
-          type: "SettingsConfiguration",
+          type: "Settings",
           audio: {
-            input: { encoding: "linear16", sample_rate: 48000 },
-            output: { encoding: "linear16", sample_rate: 24000 },
+            input: { encoding: "mulaw", sample_rate: 8000 },
+            output: { encoding: "mulaw", sample_rate: 8000 },
           },
           agent: {
             think: {
-              provider: "google",
+              provider: { type: "google" },
               model: "gemini-2.5-flash",
               instructions: systemPrompt,
             },
             speak: {
-              provider: "deepgram",
+              provider: { type: "deepgram" },
               model: "aura-2-odysseus-en",
             },
             listen: {
-              provider: "deepgram",
+              provider: { type: "deepgram" },
               model: "nova-2-phonecall",
             },
           },
@@ -257,38 +257,68 @@ export class OutboundAgent {
   }
 
   private handleFunctionCall(msg: any): void {
-    if (msg.function_name === "mark_complete") {
-      const args = msg.parameters || msg.args || {};
-      this.callResult = {
-        callSuccessful: args.callSuccessful ?? false,
-        summary: args.summary || "",
-        claimNumber: args.claimNumber || null,
-        adjusterName: args.adjusterName || null,
-        adjusterPhone: args.adjusterPhone || null,
-        adjusterEmail: args.adjusterEmail || null,
-        coverageConfirmed: args.coverageConfirmed ?? null,
-        failureReason: args.failureReason || null,
-      };
-
-      logger.info("mark_complete received", {
-        callSuccessful: this.callResult.callSuccessful,
-        claimNumber: this.callResult.claimNumber,
-        callSid: this.callSid,
-      });
-
-      if (this.dgWs && this.dgWs.readyState === require("ws").OPEN) {
-        const response = {
-          type: "FunctionCallResponse",
-          function_name: "mark_complete",
-          output: JSON.stringify({ success: true }),
-        };
-        this.dgWs.send(JSON.stringify(response));
+    const functionName =
+      msg.function_name ||
+      msg.name ||
+      (msg.function && msg.function.name) ||
+      (msg.input && msg.input.name) ||
+      "";
+    if (!functionName) {
+      const functionCalls = msg.functions || msg.tool_calls || [];
+      for (const fc of functionCalls) {
+        const fn = fc.function_name || fc.name || fc.function?.name || fc.input?.name || "";
+        if (fn === "mark_complete") {
+          return this.handleMarkComplete(fc.parameters || fc.args || fc.input?.parameters || fc.function?.parameters || fc.arguments || {}, fc);
+        }
       }
-
-      setTimeout(() => {
-        this.closeDeepgram();
-      }, 1500);
+      return;
     }
+    if (functionName === "mark_complete") {
+      const args = msg.parameters || msg.args || msg.input?.parameters || msg.function?.parameters || msg.arguments || {};
+      return this.handleMarkComplete(args, msg);
+    }
+  }
+
+  private handleMarkComplete(args: Record<string, unknown>, sourceMsg: any): void {
+    const toBool = (v: unknown): boolean | null => {
+      if (typeof v === "boolean") return v;
+      if (v === "true" || v === true || v === 1 || v === "1") return true;
+      if (v === "false" || v === false || v === 0 || v === "0") return false;
+      return null;
+    };
+    const toStr = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+
+    this.callResult = {
+      callSuccessful: toBool(args.callSuccessful) ?? false,
+      summary: toStr(args.summary) ?? "",
+      claimNumber: toStr(args.claimNumber),
+      adjusterName: toStr(args.adjusterName),
+      adjusterPhone: toStr(args.adjusterPhone),
+      adjusterEmail: toStr(args.adjusterEmail),
+      coverageConfirmed: toBool(args.coverageConfirmed),
+      failureReason: toStr(args.failureReason),
+    };
+
+    logger.info("mark_complete received", {
+      callSuccessful: this.callResult.callSuccessful,
+      claimNumber: this.callResult.claimNumber,
+      callSid: this.callSid,
+    });
+
+    const fcId = sourceMsg.function_call_id || sourceMsg.id || sourceMsg.call_id || "";
+    if (this.dgWs && this.dgWs.readyState === require("ws").OPEN) {
+      const response = {
+        type: "FunctionCallResponse",
+        function_call_id: fcId,
+        function_name: "mark_complete",
+        output: JSON.stringify({ success: true }),
+      };
+      this.dgWs.send(JSON.stringify(response));
+    }
+
+    setTimeout(() => {
+      this.closeDeepgram();
+    }, 1500);
   }
 
   private handleFunctionCallResponse(msg: any): void {

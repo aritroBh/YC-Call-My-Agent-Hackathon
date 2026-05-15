@@ -5,6 +5,7 @@ import { logger } from "./logger";
 import { initiateCall, validateTwilioSignature } from "./twilio";
 import { OutboundAgent } from "./deepgram-agent";
 import type { CallContext } from "./prompts";
+import { setCallContext } from "./context-store";
 
 const app = express();
 
@@ -79,6 +80,22 @@ app.post("/calls/start", async (req: Request, res: Response) => {
       }
     }
 
+    setCallContext(taskId, {
+      caseId,
+      taskId,
+      agentType,
+      to,
+      callContext: {
+        clientName: clientName || "",
+        firmName: firmName || "",
+        attorneyName: attorneyName || "",
+        accidentDate: accidentDate || "",
+        insuranceCarrier: insuranceCarrier || "",
+        policyNumber: policyNumber || "",
+        opposingParty: opposingParty || "",
+      },
+    });
+
     const result = await initiateCall({
       to,
       caseId,
@@ -106,22 +123,28 @@ app.post("/outbound-twiml", (req: Request, res: Response) => {
 
   if (isLiveDemoMode()) {
     const signature = req.headers["x-twilio-signature"] as string;
-    if (signature) {
-      const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
-      const valid = validateTwilioSignature(
-        fullUrl,
-        req.body || {},
-        signature
-      );
-      if (!valid) {
-        logger.warn("Invalid Twilio signature on /outbound-twiml");
-        res.status(403).send("Invalid signature");
-        return;
-      }
+    if (!signature) {
+      logger.warn("Missing Twilio signature on /outbound-twiml in live mode");
+      res.status(403).send("Missing signature");
+      return;
+    }
+    const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+    const valid = validateTwilioSignature(
+      fullUrl,
+      req.body || {},
+      signature
+    );
+    if (!valid) {
+      logger.warn("Invalid Twilio signature on /outbound-twiml");
+      res.status(403).send("Invalid signature");
+      return;
     }
   }
 
   const wsUrl = `${req.protocol === "https" ? "wss" : "ws"}://${req.get("host")}/stream`;
+
+  const storedCtx = taskId ? require("./context-store").getCallContext(taskId as string) : null;
+  const cc = storedCtx?.callContext;
 
   const twiml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
@@ -130,6 +153,13 @@ app.post("/outbound-twiml", (req: Request, res: Response) => {
       <Parameter name="caseId" value="${caseId || ""}"/>
       <Parameter name="taskId" value="${taskId || ""}"/>
       <Parameter name="agentType" value="${agentType || ""}"/>
+      <Parameter name="clientName" value="${cc?.clientName || ""}"/>
+      <Parameter name="firmName" value="${cc?.firmName || ""}"/>
+      <Parameter name="attorneyName" value="${cc?.attorneyName || ""}"/>
+      <Parameter name="accidentDate" value="${cc?.accidentDate || ""}"/>
+      <Parameter name="insuranceCarrier" value="${cc?.insuranceCarrier || ""}"/>
+      <Parameter name="policyNumber" value="${cc?.policyNumber || ""}"/>
+      <Parameter name="opposingParty" value="${cc?.opposingParty || ""}"/>
     </Stream>
   </Connect>
 </Response>`;

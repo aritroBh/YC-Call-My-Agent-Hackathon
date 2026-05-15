@@ -8,7 +8,7 @@ function getTwilio(): import("twilio").Twilio {
   const env = getEnv();
   const twilio = require("twilio");
   twilioClient = twilio(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN);
-  return twilioClient;
+  return twilioClient!;
 }
 
 export interface StartCallParams {
@@ -64,8 +64,7 @@ export function validateTwilioSignature(
   try {
     const env = getEnv();
     const twilio = require("twilio");
-    const validator = new twilio.webhook(env.TWILIO_AUTH_TOKEN);
-    return validator.validateRequest(
+    return twilio.validateRequest(
       env.TWILIO_AUTH_TOKEN,
       signature,
       url,

@@ -60,7 +60,8 @@ const envSchema = z.object({
   TWILIO_PHONE_NUMBER: z.string().optional(),
   TWILIO_TEST_OUTBOUND_NUMBER: z.string().optional(),
   DEEPGRAM_API_KEY: z.string().optional(),
-  BROWSER_USE_API_KEY: z.string().optional()
+  BROWSER_USE_API_KEY: z.string().optional(),
+  BROWSER_USE_BASE_URL: z.string().optional()
 });
 
 const parsed = envSchema.parse({
@@ -113,7 +114,8 @@ const parsed = envSchema.parse({
   TWILIO_PHONE_NUMBER: process.env.TWILIO_PHONE_NUMBER,
   TWILIO_TEST_OUTBOUND_NUMBER: process.env.TWILIO_TEST_OUTBOUND_NUMBER,
   DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
-  BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY
+  BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY,
+  BROWSER_USE_BASE_URL: process.env.BROWSER_USE_BASE_URL
 });
 
 export const env = parsed;
