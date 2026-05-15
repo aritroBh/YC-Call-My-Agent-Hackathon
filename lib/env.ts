@@ -41,7 +41,7 @@ const envSchema = z.object({
   AGENTPHONE_TEST_OUTBOUND_NUMBER: z.string().optional(),
   PAYMENT_WEBHOOK_SECRET: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-1.5-flash"),
+  GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
   AGENTPHONE_API_KEY: z.string().optional(),
   AGENTPHONE_BASE_URL: z.string().url().optional(),
   AGENTMAIL_API_KEY: z.string().optional(),
@@ -61,7 +61,10 @@ const envSchema = z.object({
   TWILIO_TEST_OUTBOUND_NUMBER: z.string().optional(),
   DEEPGRAM_API_KEY: z.string().optional(),
   BROWSER_USE_API_KEY: z.string().optional(),
-  BROWSER_USE_BASE_URL: z.string().optional()
+  BROWSER_USE_BASE_URL: z.string().optional(),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PRICE_ID: z.string().optional()
 });
 
 const parsed = envSchema.parse({
@@ -115,7 +118,10 @@ const parsed = envSchema.parse({
   TWILIO_TEST_OUTBOUND_NUMBER: process.env.TWILIO_TEST_OUTBOUND_NUMBER,
   DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
   BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY,
-  BROWSER_USE_BASE_URL: process.env.BROWSER_USE_BASE_URL
+  BROWSER_USE_BASE_URL: process.env.BROWSER_USE_BASE_URL,
+  STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+  STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
+  STRIPE_PRICE_ID: process.env.STRIPE_PRICE_ID
 });
 
 export const env = parsed;
@@ -135,6 +141,7 @@ export function getMissingRequiredEnv() {
 
   if (mode === "live_demo" || mode === "production") {
     if (!env.GEMINI_API_KEY) missing.push("GEMINI_API_KEY");
+    if (!env.STRIPE_SECRET_KEY) missing.push("STRIPE_SECRET_KEY");
     if (!env.AGENTPHONE_API_KEY) missing.push("AGENTPHONE_API_KEY");
     if (!env.AGENTPHONE_WEBHOOK_SECRET) missing.push("AGENTPHONE_WEBHOOK_SECRET");
     if (!env.AGENTPHONE_INBOUND_NUMBER) missing.push("AGENTPHONE_INBOUND_NUMBER");
@@ -174,18 +181,29 @@ export type ReadinessProviderDetail = {
   detail: string;
 };
 
+export type ReadinessProvider = {
+  configured: boolean;
+  liveVerified: boolean;
+  detail?: string;
+  inboundNumber?: string | null;
+  webhookUrl?: string;
+  fallback?: boolean;
+};
+
 export type ReadinessResponse = {
   ok: boolean;
   mode: "demo" | "live_demo" | "production";
   providers: {
-    database: { configured: boolean; liveVerified: boolean; detail: string };
-    agentphone: { configured: boolean; liveVerified: boolean; inboundNumber: string | null; webhookUrl: string };
-    agentmail: { configured: boolean; liveVerified: boolean };
-    gemini: { configured: boolean; liveVerified: boolean };
-    moss: { configured: boolean; liveVerified: boolean; fallback: boolean };
-    supermemory: { configured: boolean; liveVerified: boolean; fallback: boolean };
-    payment: { configured: boolean; liveVerified: boolean; fallback: boolean };
-    voiceBridge: { configured: boolean; liveVerified: boolean; detail: string };
+    database: ReadinessProvider;
+    agentphone: ReadinessProvider & { inboundNumber: string | null; webhookUrl: string };
+    agentmail: ReadinessProvider;
+    gemini: ReadinessProvider;
+    moss: ReadinessProvider & { fallback: boolean };
+    supermemory: ReadinessProvider & { fallback: boolean };
+    payment: ReadinessProvider & { fallback: boolean };
+    stripe: ReadinessProvider;
+    browserUse: ReadinessProvider;
+    voiceBridge: ReadinessProvider;
   };
   blockers: string[];
   warnings: string[];
@@ -246,6 +264,7 @@ export async function getHealthStatus(): Promise<HealthStatus> {
     supermemory: providerCheck("supermemory", Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL)),
     payment: providerCheck("payment", Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL)),
     browserUse: providerCheck("browserUse", Boolean(env.BROWSER_USE_API_KEY)),
+    stripe: providerCheck("stripe", Boolean(env.STRIPE_SECRET_KEY)),
     voiceBridge: providerCheck("voiceBridge", Boolean(env.VOICE_BRIDGE_URL))
   };
 
@@ -279,6 +298,7 @@ export function providerStatus() {
       moss: Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL),
       supermemory: Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL),
       sponge: Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL),
+      stripe: Boolean(env.STRIPE_SECRET_KEY),
       browserUse: Boolean(env.BROWSER_USE_API_KEY),
       voiceBridge: Boolean(env.VOICE_BRIDGE_URL)
     }

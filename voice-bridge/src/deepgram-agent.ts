@@ -4,6 +4,8 @@ import { processTwilioAudio, processDeepgramAudio } from "./audio";
 import { buildInsuranceCarrierSystemPrompt, buildInsuranceCarrierToolDef, type CallContext } from "./prompts";
 import { postCallCompleted, postCallFailed, type TranscriptTurn, type CallCompletionResult } from "./claimrunner-client";
 
+const CALL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes max call duration
+
 interface AgentContext {
   caseId: string;
   taskId: string;
@@ -24,6 +26,7 @@ export class OutboundAgent {
   private transcriptTurns: TranscriptTurn[] = [];
   private startTime: number = Date.now();
   private keepAliveInterval: ReturnType<typeof setInterval> | null = null;
+  private callTimeout: ReturnType<typeof setTimeout> | null = null;
   private callSid: string = "";
   private callResult: CallCompletionResult | null = null;
   private closed: boolean = false;
@@ -64,6 +67,26 @@ export class OutboundAgent {
       }) as import("ws");
 
       this.dgWs = dgWs;
+
+      this.callTimeout = setTimeout(() => {
+        logger.warn("Call timeout reached, forcing completion", {
+          callSid: this.callSid,
+          duration: CALL_TIMEOUT_MS,
+        });
+        if (!this.callResult) {
+          this.callResult = {
+            callSuccessful: false,
+            summary: "Call timed out after 5 minutes",
+            claimNumber: null,
+            adjusterName: null,
+            adjusterPhone: null,
+            adjusterEmail: null,
+            coverageConfirmed: null,
+            failureReason: "timeout",
+          };
+        }
+        this.closeDeepgram();
+      }, CALL_TIMEOUT_MS);
 
       dgWs.on("open", () => {
         logger.info("Deepgram Voice Agent connected", {
@@ -257,26 +280,43 @@ export class OutboundAgent {
   }
 
   private handleFunctionCall(msg: any): void {
-    const functionName =
-      msg.function_name ||
-      msg.name ||
-      (msg.function && msg.function.name) ||
-      (msg.input && msg.input.name) ||
-      "";
-    if (!functionName) {
-      const functionCalls = msg.functions || msg.tool_calls || [];
-      for (const fc of functionCalls) {
-        const fn = fc.function_name || fc.name || fc.function?.name || fc.input?.name || "";
-        if (fn === "mark_complete") {
-          return this.handleMarkComplete(fc.parameters || fc.args || fc.input?.parameters || fc.function?.parameters || fc.arguments || {}, fc);
-        }
+    const extractArgs = (source: any): Record<string, unknown> => {
+      return source.parameters || source.args || source.arguments
+        || source.input?.parameters || source.input?.arguments
+        || source.function?.parameters || source.function?.arguments
+        || {};
+    };
+
+    const tryHandleAsSingleCall = (m: any): boolean => {
+      const fnName = m.function_name || m.name
+        || m.function?.name || m.function?.function_name
+        || m.input?.name || m.input?.function_name
+        || "";
+      if (fnName === "mark_complete") {
+        this.handleMarkComplete(extractArgs(m), m);
+        return true;
       }
-      return;
+      return false;
+    };
+
+    if (tryHandleAsSingleCall(msg)) return;
+
+    const functionCalls: any[] = msg.functions || msg.tool_calls || msg.tools || [];
+    for (const fc of functionCalls) {
+      if (tryHandleAsSingleCall(fc)) return;
     }
-    if (functionName === "mark_complete") {
-      const args = msg.parameters || msg.args || msg.input?.parameters || msg.function?.parameters || msg.arguments || {};
-      return this.handleMarkComplete(args, msg);
+
+    const parallelCalls = msg.function_calls || msg.tool_call || [];
+    if (Array.isArray(parallelCalls)) {
+      for (const pc of parallelCalls) {
+        if (tryHandleAsSingleCall(pc)) return;
+      }
     }
+
+    logger.warn("FunctionCallRequest not matched to mark_complete", {
+      keys: Object.keys(msg),
+      callSid: this.callSid,
+    });
   }
 
   private handleMarkComplete(args: Record<string, unknown>, sourceMsg: any): void {
@@ -344,6 +384,10 @@ export class OutboundAgent {
     if (this.keepAliveInterval) {
       clearInterval(this.keepAliveInterval);
       this.keepAliveInterval = null;
+    }
+    if (this.callTimeout) {
+      clearTimeout(this.callTimeout);
+      this.callTimeout = null;
     }
   }
 

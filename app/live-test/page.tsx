@@ -564,6 +564,43 @@ export default function LiveTestPage() {
           </section>
         )}
 
+        {/* Sponsor Proof Panel */}
+        <section className="panel-card p-5">
+          <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">Sponsor Proof Panel</h2>
+          <p className="mb-4 text-sm text-[var(--text-muted)]">Every sponsor produces a judge-visible artifact — no silent mocks.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { name: "Gemini", key: "gemini", artifact: "Structured extraction card" },
+              { name: "Stripe", key: "stripe", artifact: "Checkout session created" },
+              { name: "Moss", key: "moss", artifact: "Transcript search index" },
+              { name: "Browser Use", key: "browserUse", artifact: "Mock portal automation" },
+              { name: "AgentMail", key: "agentmail", artifact: "Provider email sent/replied" },
+              { name: "Supermemory", key: "supermemory", artifact: "Sanitized memory stored" },
+              { name: "Sponge", key: "sponge", artifact: "Planned — using Stripe" },
+              { name: "Voice Bridge", key: "voiceBridge", artifact: "Live callSid + transcript" },
+            ].map((s) => {
+              const p = readiness?.providers?.[s.key as keyof typeof readiness.providers] as Record<string, unknown> | undefined;
+              const live = Boolean(p?.liveVerified ?? p?.configured);
+              const detail = String(p?.detail ?? (live ? "LIVE" : "MISSING"));
+              return (
+                <div key={s.key} className={`rounded-xl border px-4 py-3 ${
+                  live ? "border-emerald-500/20 bg-emerald-500/6" : "border-gray-500/20 bg-gray-500/6"
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-[var(--text-primary)]">{s.name}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      detail === "LIVE" ? "bg-emerald-500/20 text-emerald-300" :
+                      detail === "MOCK" || detail === "STUB" || detail === "DB_FALLBACK" || detail === "SKIPPED" ? "bg-amber-500/20 text-amber-300" :
+                      "bg-gray-500/20 text-gray-400"
+                    }`}>{detail}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">{s.artifact}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         {/* PASS/FAIL Checklist */}
         <section className="panel-card p-5">
           <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">PASS/FAIL Checklist</h2>

@@ -5,7 +5,7 @@ import { logger } from "./logger";
 import { initiateCall, validateTwilioSignature } from "./twilio";
 import { OutboundAgent } from "./deepgram-agent";
 import type { CallContext } from "./prompts";
-import { setCallContext } from "./context-store";
+import { setCallContext, getCallContext } from "./context-store";
 
 const app = express();
 
@@ -143,7 +143,7 @@ app.post("/outbound-twiml", (req: Request, res: Response) => {
 
   const wsUrl = `${req.protocol === "https" ? "wss" : "ws"}://${req.get("host")}/stream`;
 
-  const storedCtx = taskId ? require("./context-store").getCallContext(taskId as string) : null;
+  const storedCtx = taskId ? getCallContext(taskId as string) : null;
   const cc = storedCtx?.callContext;
 
   const twiml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -168,6 +168,26 @@ app.post("/outbound-twiml", (req: Request, res: Response) => {
 });
 
 app.post("/call-status", (req: Request, res: Response) => {
+  if (isLiveDemoMode()) {
+    const signature = req.headers["x-twilio-signature"] as string;
+    if (!signature) {
+      logger.warn("Missing Twilio signature on /call-status in live mode");
+      res.status(403).send("Missing signature");
+      return;
+    }
+    const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+    const valid = validateTwilioSignature(
+      fullUrl,
+      req.body || {},
+      signature
+    );
+    if (!valid) {
+      logger.warn("Invalid Twilio signature on /call-status");
+      res.status(403).send("Invalid signature");
+      return;
+    }
+  }
+
   const { caseId, taskId, agentType } = req.query;
   const callStatus = req.body.CallStatus;
   const callSid = req.body.CallSid;

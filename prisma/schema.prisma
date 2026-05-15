@@ -279,6 +279,7 @@ model Payment {
   confirmedAt       DateTime?
   paymentLink       String?
   paymentProviderId String?
+  stripeSessionId   String?
   spongeId          String?
   rawPayload        Json?
   createdAt         DateTime      @default(now())
