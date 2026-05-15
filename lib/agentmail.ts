@@ -14,10 +14,12 @@ export type SendMessageResult = {
   status: "SENT" | "MOCKED";
 };
 
-export async function sendClientMessage(
+export async function sendMessage(
   input: SendMessageInput
 ): Promise<SendMessageResult> {
-  const safeBody = enforceSafeClientMessage(input.body);
+  const safeBody = input.channel === "SMS" || input.channel === "EMAIL"
+    ? enforceSafeClientMessage(input.body)
+    : input.body;
 
   if (input.demoMode || !env.AGENTMAIL_API_KEY || !env.AGENTMAIL_BASE_URL) {
     return {
@@ -45,3 +47,5 @@ export async function sendClientMessage(
 
   return (await response.json()) as SendMessageResult;
 }
+
+export const sendClientMessage = sendMessage;

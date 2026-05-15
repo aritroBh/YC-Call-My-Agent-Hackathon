@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAttorneyContext } from "@/lib/auth";
 import { seedDemoCase } from "@/lib/demo";
-import { autoSignRetainerAndDispatch, dispatchAgents } from "@/lib/workflows";
+import { simulateAgentCompletion } from "@/lib/workflows";
 
 export async function POST(request: Request) {
   const attorney = await requireAttorneyContext(request);
@@ -10,22 +10,17 @@ export async function POST(request: Request) {
     (await db.case.findFirst({
       where: {
         tenantId: attorney.tenantId,
-        attorneyId: attorney.attorneyId,
-        demoMode: true
+        attorneyId: attorney.attorneyId
       },
       orderBy: {
         createdAt: "desc"
       }
     })) ?? (await seedDemoCase());
 
-  if (!latestCase.paymentConfirmedAt) {
-    await autoSignRetainerAndDispatch(latestCase.id, attorney);
-  } else {
-    await dispatchAgents(latestCase.id, attorney, true);
-  }
+  const caseRecord = await simulateAgentCompletion(latestCase.id, attorney);
 
   return NextResponse.json({
     ok: true,
-    caseId: latestCase.id
+    caseId: caseRecord.id
   });
 }

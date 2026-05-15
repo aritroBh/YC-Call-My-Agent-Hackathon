@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+const booleanish = z
+  .union([z.string(), z.boolean(), z.undefined()])
+  .transform((value) => {
+    if (typeof value === "boolean") {
+      return value;
+    }
+    if (typeof value !== "string") {
+      return false;
+    }
+    return ["1", "true", "yes", "on"].includes(value.toLowerCase());
+  });
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z
@@ -7,16 +19,27 @@ const envSchema = z.object({
     .min(1)
     .default("postgresql://postgres:postgres@127.0.0.1:5432/claimrunner?schema=public"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
-  DEMO_MODE: z
-    .string()
-    .transform((value) => value !== "false")
-    .default("true"),
+  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  DEMO_MODE: booleanish.default(true),
+  LIVE_DEMO_MODE: booleanish.default(false),
+  PRODUCTION_MODE: booleanish.default(false),
+  USE_MOCK_RETAINER: booleanish.default(false),
+  USE_MOCK_CARRIERS: booleanish.default(false),
+  AGENTPHONE_ALLOW_MOCK: booleanish.default(true),
+  AGENTMAIL_ALLOW_MOCK: booleanish.default(true),
   DEFAULT_TENANT_ID: z.string().default("demo-tenant"),
-  DEFAULT_ATTORNEY_EMAIL: z.string().email().default("demo@claimrunner.ai"),
-  WEBHOOK_SHARED_SECRET: z.string().default("claimrunner-demo-secret"),
-  PAYMENT_WEBHOOK_SECRET: z.string().default("claimrunner-payment-secret"),
-  CALLS_WEBHOOK_SECRET: z.string().default("claimrunner-calls-secret"),
-  INTERNAL_API_SECRET: z.string().default("claimrunner-internal-secret"),
+  DEMO_ATTORNEY_ID: z.string().default("demo-attorney"),
+  DEMO_ATTORNEY_EMAIL: z.string().email().default("demo@claimrunner.ai"),
+  DEMO_ATTORNEY_NAME: z.string().default("Avery Quinn"),
+  ATTORNEY_ID: z.string().default("hackathon-attorney"),
+  ATTORNEY_EMAIL: z.string().email().default("ops@claimrunner.ai"),
+  ATTORNEY_NAME: z.string().default("ClaimRunner Ops"),
+  ATTORNEY_SECRET_KEY: z.string().optional(),
+  AGENTPHONE_SECRET: z.string().optional(),
+  AGENTPHONE_WEBHOOK_SECRET: z.string().optional(),
+  AGENTPHONE_INBOUND_NUMBER: z.string().optional(),
+  AGENTPHONE_TEST_OUTBOUND_NUMBER: z.string().optional(),
+  PAYMENT_WEBHOOK_SECRET: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-1.5-flash"),
   AGENTPHONE_API_KEY: z.string().optional(),
@@ -36,13 +59,32 @@ const parsed = envSchema.parse({
   NODE_ENV: process.env.NODE_ENV,
   DATABASE_URL: process.env.DATABASE_URL,
   APP_BASE_URL: process.env.APP_BASE_URL,
-  DEMO_MODE: process.env.DEMO_MODE,
+  NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_BASE_URL,
+  DEMO_MODE: process.env.DEMO_MODE ?? "true",
+  LIVE_DEMO_MODE: process.env.LIVE_DEMO_MODE ?? "false",
+  PRODUCTION_MODE: process.env.PRODUCTION_MODE ?? "false",
+  USE_MOCK_RETAINER: process.env.USE_MOCK_RETAINER ?? "false",
+  USE_MOCK_CARRIERS: process.env.USE_MOCK_CARRIERS ?? "false",
+  AGENTPHONE_ALLOW_MOCK: process.env.AGENTPHONE_ALLOW_MOCK ?? String(!process.env.LIVE_DEMO_MODE),
+  AGENTMAIL_ALLOW_MOCK: process.env.AGENTMAIL_ALLOW_MOCK ?? String(!process.env.LIVE_DEMO_MODE),
   DEFAULT_TENANT_ID: process.env.DEFAULT_TENANT_ID,
-  DEFAULT_ATTORNEY_EMAIL: process.env.DEFAULT_ATTORNEY_EMAIL,
-  WEBHOOK_SHARED_SECRET: process.env.WEBHOOK_SHARED_SECRET,
+  DEMO_ATTORNEY_ID: process.env.DEMO_ATTORNEY_ID,
+  DEMO_ATTORNEY_EMAIL: process.env.DEMO_ATTORNEY_EMAIL ?? process.env.DEFAULT_ATTORNEY_EMAIL,
+  DEMO_ATTORNEY_NAME: process.env.DEMO_ATTORNEY_NAME,
+  ATTORNEY_ID: process.env.ATTORNEY_ID,
+  ATTORNEY_EMAIL: process.env.ATTORNEY_EMAIL,
+  ATTORNEY_NAME: process.env.ATTORNEY_NAME,
+  ATTORNEY_SECRET_KEY: process.env.ATTORNEY_SECRET_KEY ?? process.env.INTERNAL_API_SECRET,
+  AGENTPHONE_SECRET:
+    process.env.AGENTPHONE_SECRET ??
+    process.env.CALLS_WEBHOOK_SECRET ??
+    process.env.WEBHOOK_SHARED_SECRET,
+  AGENTPHONE_WEBHOOK_SECRET:
+    process.env.AGENTPHONE_WEBHOOK_SECRET ?? process.env.AGENTPHONE_SECRET,
+  AGENTPHONE_INBOUND_NUMBER: process.env.AGENTPHONE_INBOUND_NUMBER ??
+    process.env.NEXT_PUBLIC_AGENTPHONE_INBOUND_NUMBER,
+  AGENTPHONE_TEST_OUTBOUND_NUMBER: process.env.AGENTPHONE_TEST_OUTBOUND_NUMBER,
   PAYMENT_WEBHOOK_SECRET: process.env.PAYMENT_WEBHOOK_SECRET,
-  CALLS_WEBHOOK_SECRET: process.env.CALLS_WEBHOOK_SECRET,
-  INTERNAL_API_SECRET: process.env.INTERNAL_API_SECRET,
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_MODEL: process.env.GEMINI_MODEL,
   AGENTPHONE_API_KEY: process.env.AGENTPHONE_API_KEY,
@@ -58,19 +100,165 @@ const parsed = envSchema.parse({
   BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY
 });
 
-export const env = {
-  ...parsed,
-  DEMO_MODE: parsed.DEMO_MODE
+export const env = parsed;
+
+export function getMode(): "demo" | "live_demo" | "production" {
+  if (env.PRODUCTION_MODE) return "production";
+  if (env.LIVE_DEMO_MODE) return "live_demo";
+  return "demo";
+}
+
+export function getMissingRequiredEnv() {
+  const missing: string[] = [];
+  const mode = getMode();
+
+  if (!env.DATABASE_URL) missing.push("DATABASE_URL");
+  if (!env.APP_BASE_URL) missing.push("APP_BASE_URL");
+
+  if (mode === "live_demo" || mode === "production") {
+    if (!env.GEMINI_API_KEY) missing.push("GEMINI_API_KEY");
+    if (!env.AGENTPHONE_API_KEY) missing.push("AGENTPHONE_API_KEY");
+    if (!env.AGENTPHONE_WEBHOOK_SECRET) missing.push("AGENTPHONE_WEBHOOK_SECRET");
+    if (!env.AGENTPHONE_INBOUND_NUMBER) missing.push("AGENTPHONE_INBOUND_NUMBER");
+    if (!env.AGENTPHONE_TEST_OUTBOUND_NUMBER) missing.push("AGENTPHONE_TEST_OUTBOUND_NUMBER");
+    if (!env.ATTORNEY_SECRET_KEY) missing.push("ATTORNEY_SECRET_KEY");
+    if (!env.AGENTMAIL_API_KEY && !env.AGENTMAIL_ALLOW_MOCK) {
+      missing.push("AGENTMAIL_API_KEY (or set AGENTMAIL_ALLOW_MOCK=true)");
+    }
+  }
+
+  if (mode === "production") {
+    if (!env.PAYMENT_WEBHOOK_SECRET) missing.push("PAYMENT_WEBHOOK_SECRET");
+  }
+
+  return Array.from(new Set(missing));
+}
+
+export function assertRequiredEnv(keys: Array<keyof typeof env>) {
+  const missing = keys.filter((key) => {
+    const value = env[key];
+    return typeof value !== "string" || value.length === 0;
+  });
+  if (missing.length > 0) {
+    throw new Error(`Missing required env vars: ${missing.join(", ")}`);
+  }
+}
+
+export type ProviderStatus = {
+  name: string;
+  configured: boolean;
+  mockFallback: boolean;
 };
 
-export function providerStatus() {
+export type ReadinessProviderDetail = {
+  configured: boolean;
+  liveVerified: boolean;
+  detail: string;
+};
+
+export type ReadinessResponse = {
+  ok: boolean;
+  mode: "demo" | "live_demo" | "production";
+  providers: {
+    database: { configured: boolean; liveVerified: boolean; detail: string };
+    agentphone: { configured: boolean; liveVerified: boolean; inboundNumber: string | null; webhookUrl: string };
+    agentmail: { configured: boolean; liveVerified: boolean };
+    gemini: { configured: boolean; liveVerified: boolean };
+    moss: { configured: boolean; liveVerified: boolean; fallback: boolean };
+    supermemory: { configured: boolean; liveVerified: boolean; fallback: boolean };
+    payment: { configured: boolean; liveVerified: boolean; fallback: boolean };
+  };
+  blockers: string[];
+  warnings: string[];
+};
+
+export type HealthStatus = {
+  ok: boolean;
+  buildSha: string;
+  demoMode: boolean;
+  providers: {
+    database: boolean;
+    agentphone: ProviderStatus;
+    agentmail: ProviderStatus;
+    gemini: ProviderStatus;
+    moss: ProviderStatus;
+    supermemory: ProviderStatus;
+    payment: ProviderStatus;
+    browserUse: ProviderStatus;
+  };
+  warnings: string[];
+};
+
+function providerCheck(name: string, configured: boolean): ProviderStatus {
+  return { name, configured, mockFallback: !configured };
+}
+
+export async function getBuildSha(): Promise<string> {
+  try {
+    const { execSync } = await import("node:child_process");
+    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
+  } catch {
+    return "dev";
+  }
+}
+
+export async function checkDatabaseHealth(): Promise<boolean> {
+  const { db } = await import("@/lib/db");
+  try {
+    await db.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getHealthStatus(): Promise<HealthStatus> {
+  const database = await checkDatabaseHealth();
+  const buildSha = await getBuildSha();
+  const warnings: string[] = [];
+
+  const providers = {
+    database,
+    agentphone: providerCheck("agentphone", Boolean(env.AGENTPHONE_API_KEY && env.AGENTPHONE_BASE_URL)),
+    agentmail: providerCheck("agentmail", Boolean(env.AGENTMAIL_API_KEY && env.AGENTMAIL_BASE_URL)),
+    gemini: providerCheck("gemini", Boolean(env.GEMINI_API_KEY)),
+    moss: providerCheck("moss", Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL)),
+    supermemory: providerCheck("supermemory", Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL)),
+    payment: providerCheck("payment", Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL)),
+    browserUse: providerCheck("browserUse", Boolean(env.BROWSER_USE_API_KEY))
+  };
+
+  for (const [name, status] of Object.entries(providers)) {
+    if (name === "database" || typeof status !== "object") continue;
+    if (status.mockFallback) {
+      warnings.push(`${name} unavailable — using mock fallback`);
+    }
+  }
+
   return {
-    gemini: Boolean(env.GEMINI_API_KEY),
-    agentPhone: Boolean(env.AGENTPHONE_API_KEY && env.AGENTPHONE_BASE_URL),
-    agentMail: Boolean(env.AGENTMAIL_API_KEY && env.AGENTMAIL_BASE_URL),
-    moss: Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL),
-    supermemory: Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL),
-    sponge: Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL),
-    browserUse: Boolean(env.BROWSER_USE_API_KEY)
+    ok: database,
+    buildSha,
+    demoMode: getMode() === "demo",
+    providers,
+    warnings
+  };
+}
+
+export function providerStatus() {
+  const missingRequired = getMissingRequiredEnv();
+  return {
+    mode: getMode(),
+    demoMode: getMode() === "demo",
+    envValid: missingRequired.length === 0,
+    missingRequired,
+    providers: {
+      gemini: Boolean(env.GEMINI_API_KEY),
+      agentPhone: Boolean(env.AGENTPHONE_API_KEY && env.AGENTPHONE_BASE_URL),
+      agentMail: Boolean(env.AGENTMAIL_API_KEY && env.AGENTMAIL_BASE_URL),
+      moss: Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL),
+      supermemory: Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL),
+      sponge: Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL),
+      browserUse: Boolean(env.BROWSER_USE_API_KEY)
+    }
   };
 }

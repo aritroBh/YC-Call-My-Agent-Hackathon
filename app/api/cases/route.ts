@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CaseStatus } from "@prisma/client";
+import { CaseStatus, PartyType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireAttorneyContext } from "@/lib/auth";
 import { getDashboardStats, listCasesScoped } from "@/lib/case-service";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   if (body.transcript) {
     const created = await createCaseFromIntake(attorney, {
       transcript: body.transcript,
-      phone: body.phone,
+      fromNumber: body.phone,
       email: body.email,
       demoMode: attorney.demoMode
     });
@@ -62,10 +62,20 @@ export async function POST(request: Request) {
       demoMode: attorney.demoMode,
       status: CaseStatus.INTAKE_PENDING,
       clientName: body.clientName,
-      phone: body.phone,
-      email: body.email,
+      clientPhone: body.phone ?? null,
+      clientEmail: body.email ?? null,
       accidentDate: body.accidentDate ? new Date(`${body.accidentDate}T00:00:00.000Z`) : null,
       accidentLocation: body.accidentLocation ?? null
+    }
+  });
+
+  await db.caseParty.create({
+    data: {
+      caseId: caseRecord.id,
+      type: PartyType.CLIENT,
+      name: caseRecord.clientName,
+      phone: caseRecord.clientPhone,
+      email: caseRecord.clientEmail
     }
   });
 

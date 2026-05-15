@@ -1,4 +1,6 @@
-import { getCaseEventHistory, subscribeToCase, type CaseEvent } from "@/lib/events";
+import { getCaseEventHistory, subscribeCaseEvents, type CaseEvent } from "@/lib/events";
+import { requireAttorneyContext } from "@/lib/auth";
+import { getCaseScoped } from "@/lib/case-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,6 +9,13 @@ export async function GET(
   request: Request,
   { params }: { params: { id: string } }
 ) {
+  const attorney = await requireAttorneyContext(request);
+  const caseItem = await getCaseScoped(params.id, attorney);
+
+  if (!caseItem) {
+    return new Response("Case not found.", { status: 404 });
+  }
+
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -26,7 +35,7 @@ export async function GET(
         .slice(-5)
         .forEach(send);
 
-      const unsubscribe = subscribeToCase(params.id, send);
+      const unsubscribe = subscribeCaseEvents(params.id, send);
       const heartbeat = setInterval(() => {
         controller.enqueue(encoder.encode(": heartbeat\n\n"));
       }, 15000);

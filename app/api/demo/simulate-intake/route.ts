@@ -1,19 +1,18 @@
 import { NextResponse } from "next/server";
 import { requireAttorneyContext } from "@/lib/auth";
-import { buildDemoIntakeTranscript } from "@/lib/demo-content";
-import { autoSignRetainerAndDispatch, createCaseFromIntake } from "@/lib/workflows";
+import { buildDemoIntakeTranscript, demoClient } from "@/lib/demo-content";
+import { createCaseFromIntake } from "@/lib/workflows";
 
 export async function POST(request: Request) {
   const attorney = await requireAttorneyContext(request);
   const created = await createCaseFromIntake(attorney, {
     transcript: buildDemoIntakeTranscript(),
-    externalCallId: "demo-intake-call",
+    callId: "demo-intake-call",
+    durationSeconds: 244,
+    fromNumber: demoClient.phone,
+    email: demoClient.email,
     demoMode: true
   });
-
-  if (!created.needsReview) {
-    await autoSignRetainerAndDispatch(created.caseRecord.id, attorney);
-  }
 
   return NextResponse.json({
     ok: true,

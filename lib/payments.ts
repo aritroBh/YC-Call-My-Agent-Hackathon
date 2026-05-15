@@ -1,29 +1,98 @@
-import { Prisma } from "@prisma/client";
+import { PaymentStatus, PaymentType, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { publishCaseEvent } from "@/lib/events";
 
-export async function confirmCasePayment(
+type RetainerPaymentInput = {
+  amountCents?: number;
+  currency?: string;
+  demoMode?: boolean;
+};
+
+export async function createRetainerPayment(
   caseId: string,
   attorneyId: string,
-  payload: Record<string, unknown>,
-  providerRef = "demo-payment"
+  input: RetainerPaymentInput = {}
 ) {
+  const existing = await db.payment.findFirst({
+    where: {
+      caseId,
+      type: PaymentType.RETAINER
+    },
+    orderBy: {
+      createdAt: "desc"
+    }
+  });
+
+  if (existing) {
+    return existing;
+  }
+
+  const paymentProviderId = `retainer-${caseId}`;
+  const spongeId = `sponge-${caseId}`;
+  const paymentLink = input.demoMode
+    ? `${env.APP_BASE_URL}/demo/payments/${paymentProviderId}`
+    : `${env.APP_BASE_URL}/payments/${paymentProviderId}`;
+
   const payment = await db.payment.create({
     data: {
       caseId,
       attorneyId,
-      amountCents: Number(payload.amountCents ?? 50000),
-      currency: String(payload.currency ?? "USD"),
-      status: "CONFIRMED",
+      type: PaymentType.RETAINER,
+      amountCents: input.amountCents ?? 50000,
+      currency: input.currency ?? "USD",
+      status: PaymentStatus.SENT,
+      paymentLink,
+      paymentProviderId,
+      spongeId,
+      rawPayload: {
+        source: input.demoMode ? "demo" : "retainer-create"
+      } satisfies Prisma.InputJsonValue
+    }
+  });
+
+  publishCaseEvent(caseId, {
+    type: "retainer_sent",
+    payload: {
+      paymentId: payment.id,
+      paymentProviderId,
+      paymentLink
+    }
+  });
+
+  return payment;
+}
+
+export async function markPaymentPaidByProviderId(
+  paymentProviderId: string,
+  payload: Record<string, unknown>
+) {
+  const payment = await db.payment.findFirst({
+    where: {
+      OR: [{ paymentProviderId }, { spongeId: paymentProviderId }]
+    }
+  });
+
+  if (!payment) {
+    throw new Error("Payment not found for provider id.");
+  }
+
+  const nextStatus =
+    payload.mock === true || payment.status === PaymentStatus.MOCK_PAID
+      ? PaymentStatus.MOCK_PAID
+      : PaymentStatus.PAID;
+
+  const updated = await db.payment.update({
+    where: { id: payment.id },
+    data: {
+      status: nextStatus,
       confirmedAt: new Date(),
-      providerRef,
       rawPayload: payload as Prisma.InputJsonValue
     }
   });
 
   await db.case.update({
-    where: { id: caseId },
+    where: { id: payment.caseId },
     data: {
       status: "RETAINER_SIGNED",
       retainerSignedAt: new Date(),
@@ -32,12 +101,16 @@ export async function confirmCasePayment(
     }
   });
 
-  publishCaseEvent(caseId, "retainer_signed", {
-    paymentId: payment.id,
-    amountCents: payment.amountCents
+  publishCaseEvent(payment.caseId, {
+    type: "retainer_signed",
+    payload: {
+      paymentId: updated.id,
+      paymentProviderId: updated.paymentProviderId,
+      status: updated.status
+    }
   });
 
-  return payment;
+  return updated;
 }
 
 export async function notifySpongeIfConfigured(payload: Record<string, unknown>) {

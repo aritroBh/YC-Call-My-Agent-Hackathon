@@ -9,45 +9,81 @@ export type AttorneyContext = {
   demoMode: boolean;
 };
 
-function compareSecret(headerValue: string | null, expected: string) {
-  if (!headerValue) {
+function compareSecret(input: string | null, expected: string) {
+  if (!input) {
     return false;
   }
 
-  const incoming = Buffer.from(headerValue);
-  const target = Buffer.from(expected);
+  const left = Buffer.from(input);
+  const right = Buffer.from(expected);
 
-  if (incoming.length !== target.length) {
+  if (left.length !== right.length) {
     return false;
   }
 
-  return timingSafeEqual(incoming, target);
+  return timingSafeEqual(left, right);
 }
 
-export async function getOrCreateDemoAttorney() {
+function getCookieValue(request: Request, cookieName: string) {
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) {
+    return null;
+  }
+
+  const parts = cookieHeader.split(";").map((part) => part.trim());
+  const prefix = `${cookieName}=`;
+  const match = parts.find((part) => part.startsWith(prefix));
+  return match ? decodeURIComponent(match.slice(prefix.length)) : null;
+}
+
+async function upsertAttorneyRecord(options: {
+  id: string;
+  email: string;
+  name: string;
+  demoMode: boolean;
+}) {
   return db.attorney.upsert({
-    where: { email: env.DEFAULT_ATTORNEY_EMAIL },
+    where: { email: options.email },
     update: {
       tenantId: env.DEFAULT_TENANT_ID,
-      name: "Avery Quinn",
-      demoMode: true
+      name: options.name,
+      demoMode: options.demoMode
     },
     create: {
+      id: options.id,
       tenantId: env.DEFAULT_TENANT_ID,
-      name: "Avery Quinn",
-      email: env.DEFAULT_ATTORNEY_EMAIL,
-      demoMode: true
+      email: options.email,
+      name: options.name,
+      demoMode: options.demoMode
     }
   });
 }
 
-export async function requireAttorneyContext(request?: Request): Promise<AttorneyContext> {
-  const demoRequested =
-    request?.headers.get("x-demo-mode") === "true" ||
-    env.DEMO_MODE ||
-    process.env.NODE_ENV === "test";
+export async function getOrCreateDemoAttorney() {
+  return upsertAttorneyRecord({
+    id: env.DEMO_ATTORNEY_ID,
+    email: env.DEMO_ATTORNEY_EMAIL,
+    name: env.DEMO_ATTORNEY_NAME,
+    demoMode: true
+  });
+}
 
-  if (demoRequested) {
+export async function getOrCreateHackathonAttorney() {
+  return upsertAttorneyRecord({
+    id: env.ATTORNEY_ID,
+    email: env.ATTORNEY_EMAIL,
+    name: env.ATTORNEY_NAME,
+    demoMode: false
+  });
+}
+
+export async function requireAttorneyContext(request?: Request): Promise<AttorneyContext> {
+  const useDemo =
+    env.DEMO_MODE ||
+    process.env.NODE_ENV === "test" ||
+    request?.headers.get("x-demo-mode") === "true";
+
+  if (useDemo) {
     const attorney = await getOrCreateDemoAttorney();
     return {
       attorneyId: attorney.id,
@@ -57,24 +93,21 @@ export async function requireAttorneyContext(request?: Request): Promise<Attorne
     };
   }
 
-  const attorneyId = request?.headers.get("x-attorney-id");
-  const tenantId = request?.headers.get("x-tenant-id");
-
-  if (!attorneyId || !tenantId) {
-    throw new Error("Missing attorney scope headers.");
+  if (!request) {
+    throw new Error("Request required for non-demo attorney auth.");
   }
 
-  const attorney = await db.attorney.findFirst({
-    where: {
-      id: attorneyId,
-      tenantId
-    }
-  });
+  const secret =
+    request.headers.get("x-attorney-secret-key") ??
+    getCookieValue(request, "ATTORNEY_SECRET_KEY") ??
+    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
+    null;
 
-  if (!attorney) {
-    throw new Error("Attorney scope not found.");
+  if (!env.ATTORNEY_SECRET_KEY || !compareSecret(secret, env.ATTORNEY_SECRET_KEY)) {
+    throw new Error("Unauthorized attorney access.");
   }
 
+  const attorney = await getOrCreateHackathonAttorney();
   return {
     attorneyId: attorney.id,
     tenantId: attorney.tenantId,
@@ -83,12 +116,56 @@ export async function requireAttorneyContext(request?: Request): Promise<Attorne
   };
 }
 
-export function verifySecret(request: Request, expectedSecret: string) {
-  const candidates = [
-    request.headers.get("x-webhook-secret"),
-    request.headers.get("x-signature"),
-    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null
-  ];
+export function scopedCaseWhere(attorney: AttorneyContext, caseId?: string) {
+  return {
+    ...(caseId ? { id: caseId } : {}),
+    tenantId: attorney.tenantId,
+    attorneyId: attorney.attorneyId
+  };
+}
 
-  return candidates.some((value) => compareSecret(value, expectedSecret));
+export function verifySecret(
+  request: Request,
+  expectedSecret: string,
+  headerNames = ["x-webhook-secret", "x-signature", "authorization"]
+) {
+  return headerNames.some((headerName) => {
+    const raw = request.headers.get(headerName);
+    if (!raw) {
+      return false;
+    }
+
+    const normalized =
+      headerName === "authorization" ? raw.replace(/^Bearer\s+/i, "") : raw;
+
+    return compareSecret(normalized, expectedSecret);
+  });
+}
+
+export function verifyAgentPhoneSecret(request: Request) {
+  if (env.DEMO_MODE) {
+    return true;
+  }
+
+  return env.AGENTPHONE_SECRET
+    ? verifySecret(request, env.AGENTPHONE_SECRET, [
+        "x-agentphone-secret",
+        "x-webhook-secret",
+        "authorization"
+      ])
+    : false;
+}
+
+export function verifyPaymentWebhookSecret(request: Request) {
+  if (env.DEMO_MODE) {
+    return true;
+  }
+
+  return env.PAYMENT_WEBHOOK_SECRET
+    ? verifySecret(request, env.PAYMENT_WEBHOOK_SECRET, [
+        "x-payment-signature",
+        "x-signature",
+        "authorization"
+      ])
+    : false;
 }

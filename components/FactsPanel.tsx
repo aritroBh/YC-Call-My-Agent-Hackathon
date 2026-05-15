@@ -1,29 +1,44 @@
+import { summarizeFactValue } from "@/lib/ui";
+
 export function FactsPanel({
   title,
-  facts
+  subtitle,
+  items,
+  sourceLabel
 }: {
   title: string;
-  facts: Record<string, unknown>;
+  subtitle?: string;
+  items: Array<{
+    label: string;
+    value: unknown;
+  }>;
+  sourceLabel?: string;
 }) {
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-4">
-      <div className="text-sm font-semibold text-[var(--text-primary)]">{title}</div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {Object.entries(facts).map(([key, value]) => (
-          <div
-            key={key}
-            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-3"
-          >
-            <div className="text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]">
-              {key.replaceAll(/([A-Z])/g, " $1")}
-            </div>
-            <div className="mt-1 text-sm text-[var(--text-primary)]">
-              {value === null || value === undefined
-                ? "Unavailable"
-                : typeof value === "object"
-                  ? JSON.stringify(value)
-                  : String(value)}
-            </div>
+    <section className="panel-card p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
+            {title}
+          </p>
+          {subtitle ? <p className="mt-2 text-sm text-[var(--text-muted)]">{subtitle}</p> : null}
+        </div>
+        {sourceLabel ? (
+          <span className="rounded-full bg-amber-500/10 px-3 py-1 text-[10px] uppercase tracking-[0.12em] text-amber-300">
+            {sourceLabel}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {items.map((item) => (
+          <div key={item.label} className="panel-elevated px-4 py-4">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-faint)]">
+              {item.label}
+            </p>
+            <p className="mt-2 break-words text-sm text-[var(--text-primary)]">
+              {summarizeFactValue(item.value)}
+            </p>
           </div>
         ))}
       </div>

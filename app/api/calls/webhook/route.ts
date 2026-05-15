@@ -1,68 +1,57 @@
 import { NextResponse } from "next/server";
-import { env } from "@/lib/env";
-import { requireAttorneyContext, verifySecret } from "@/lib/auth";
-import { processInsuranceCallResult } from "@/lib/workflows";
 import { db } from "@/lib/db";
+import { requireAttorneyContext, verifyAgentPhoneSecret } from "@/lib/auth";
+import { normalizeCallWebhookBody } from "@/lib/normalizers";
+import { handleCallWebhook } from "@/lib/workflows";
+import { storeOrphanWebhookEvent } from "@/lib/provider-status";
 
 export async function POST(request: Request) {
-  if (!verifySecret(request, env.CALLS_WEBHOOK_SECRET)) {
+  if (!verifyAgentPhoneSecret(request)) {
     return NextResponse.json({ ok: false, error: "Webhook auth failed." }, { status: 401 });
   }
 
   const attorney = await requireAttorneyContext(request);
-  const body = (await request.json()) as {
-    caseId?: string;
-    taskId?: string;
-    transcript?: string;
-    durationSeconds?: number;
-    participant?: string;
-    externalCallId?: string;
-    agentType?: string;
-  };
+  let body: ReturnType<typeof normalizeCallWebhookBody>;
+  try {
+    body = normalizeCallWebhookBody(await request.json());
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
+  }
 
-  if (!body.caseId || !body.taskId || !body.transcript) {
+  if (!body.transcript) {
     return NextResponse.json(
-      {
-        ok: false,
-        error: "caseId, taskId, and transcript required."
-      },
+      { ok: false, error: "transcript required." },
       { status: 400 }
     );
   }
 
-  if (body.agentType && body.agentType !== "INSURANCE_CARRIER") {
-    await db.callTranscript.create({
-      data: {
-        caseId: body.caseId,
-        taskId: body.taskId,
-        externalCallId: body.externalCallId,
-        direction: "OUTBOUND",
-        participant: body.participant ?? "Unknown caller",
-        durationSeconds: body.durationSeconds ?? 0,
-        transcript: body.transcript,
-        summary: "Transcript stored for manual review."
-      }
+  // Try to match task by taskId or callId
+  const task = body.taskId
+    ? await db.agentTask.findUnique({ where: { id: body.taskId } })
+    : body.callId
+      ? await db.agentTask.findFirst({ where: { callId: body.callId } })
+      : null;
+
+  if (!task) {
+    await storeOrphanWebhookEvent("agentphone", "call.ended", {
+      caseId: body.caseId,
+      taskId: body.taskId,
+      callId: body.callId,
+      transcript: body.transcript?.slice(0, 200),
+      direction: body.direction,
+      participant: body.participant,
+      durationSeconds: body.durationSeconds,
+      agentType: body.agentType,
+      metadata: body.metadata
     });
 
     return NextResponse.json({
-      ok: true,
-      stored: true
+      ok: false,
+      error: "No matching agent task found. Event stored as orphan.",
+      storedAsOrphan: true
     });
   }
 
-  await processInsuranceCallResult(
-    body.caseId,
-    body.taskId,
-    {
-      externalCallId: body.externalCallId ?? crypto.randomUUID(),
-      transcript: body.transcript,
-      durationSeconds: body.durationSeconds ?? 0,
-      participant: body.participant ?? "Carrier call"
-    },
-    attorney
-  );
-
-  return NextResponse.json({
-    ok: true
-  });
+  const result = await handleCallWebhook(attorney, body);
+  return NextResponse.json(result);
 }

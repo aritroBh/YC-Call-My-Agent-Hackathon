@@ -12,8 +12,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "caseId required." }, { status: 400 });
   }
 
-  await runInsuranceAgent(body.caseId, attorney);
+  const result = await runInsuranceAgent(body.caseId, attorney);
   return NextResponse.json({
-    ok: true
+    ok: true,
+    result
   });
 }

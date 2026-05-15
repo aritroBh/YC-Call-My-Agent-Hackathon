@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDemoInsuranceTranscript, buildDemoIntakeTranscript } from "@/lib/demo-content";
-import { extractInsuranceFacts, extractIntakeFacts } from "@/lib/extraction";
+import { extractInsurance, extractIntake, extractRecords } from "@/lib/extraction";
 import {
   enforceSafeClientMessage,
   sanitizeCaseFactsForMemory,
@@ -9,6 +9,13 @@ import {
 } from "@/lib/sanitize";
 import { getCaseEventHistory, publishCaseEvent } from "@/lib/events";
 import { verifySecret } from "@/lib/auth";
+import {
+  buildProviderContactEmail,
+  normalizeCallWebhookBody,
+  normalizeIntakeWebhookBody,
+  normalizePaymentWebhookBody
+} from "@/lib/normalizers";
+import { highlightSnippet } from "@/lib/moss";
 
 test("sanitize memory redacts direct identifiers", () => {
   const sanitized = sanitizeTextForMemory(
@@ -42,7 +49,7 @@ test("client comm guard strips forbidden legal language", () => {
 });
 
 test("insurance extraction fallback finds claim facts", async () => {
-  const result = await extractInsuranceFacts(buildDemoInsuranceTranscript(), {
+  const result = await extractInsurance(buildDemoInsuranceTranscript(), {
     claimNumber: null,
     adjusterName: null,
     adjusterPhone: null,
@@ -50,6 +57,9 @@ test("insurance extraction fallback finds claim facts", async () => {
     coverageConfirmed: null,
     claimOpened: null,
     callSuccessful: null,
+    failureReason: null,
+    confidence: null,
+    needsReview: null,
     notes: null
   });
 
@@ -59,7 +69,7 @@ test("insurance extraction fallback finds claim facts", async () => {
 });
 
 test("intake extraction fallback finds demo client", async () => {
-  const result = await extractIntakeFacts(buildDemoIntakeTranscript(), {
+  const result = await extractIntake(buildDemoIntakeTranscript(), {
     clientName: "Maria Rodriguez",
     phone: "(916) 555-0142",
     email: "m.rodriguez@email.com",
@@ -79,11 +89,26 @@ test("intake extraction fallback finds demo client", async () => {
 
   assert.equal(result.data.clientName, "Maria Rodriguez");
   assert.equal(result.data.insuranceCarrier, "State Farm");
+  assert.equal(result.data.accidentLocation, "Sacramento, California");
+});
+
+test("records extraction fallback finds eta", async () => {
+  const result = await extractRecords(
+    "UC Davis Medical Center confirmed HIPAA receipt and gave 7 to 10 business day ETA.",
+    "UC Davis Medical Center"
+  );
+
+  assert.equal(result.data.providerName, "UC Davis Medical Center");
+  assert.equal(result.data.hipaaConfirmed, true);
+  assert.equal(result.data.eta, "7 to 10 business days");
 });
 
 test("event bus stores and returns case history", () => {
-  const event = publishCaseEvent("case-1", "claim_opened", {
-    claimNumber: "CLM-48291"
+  const event = publishCaseEvent("case-1", {
+    type: "claim_opened",
+    payload: {
+      claimNumber: "CLM-48291"
+    }
   });
   const history = getCaseEventHistory("case-1");
 
@@ -100,4 +125,42 @@ test("verifySecret accepts matching webhook secret", () => {
 
   assert.equal(verifySecret(request, "demo-secret"), true);
   assert.equal(verifySecret(request, "wrong-secret"), false);
+});
+
+test("normalizers accept payload aliases", () => {
+  const intake = normalizeIntakeWebhookBody({
+    call_id: "call-1",
+    transcript_text: "hello",
+    duration_seconds: "61",
+    from_number: "(916) 555-0101"
+  });
+  const payment = normalizePaymentWebhookBody({
+    sponge_id: "pay-1",
+    amount_cents: "50000",
+    status: "paid"
+  });
+  const call = normalizeCallWebhookBody({
+    external_call_id: "call-2",
+    transcript_text: "carrier answered",
+    duration_seconds: 99,
+    metadata: { taskId: "task-1", caseId: "case-1" }
+  });
+
+  assert.equal(intake.callId, "call-1");
+  assert.equal(intake.durationSeconds, 61);
+  assert.equal(payment.paymentProviderId, "pay-1");
+  assert.equal(call.callId, "call-2");
+  assert.equal(call.taskId, "task-1");
+});
+
+test("highlightSnippet wraps query in mark tag", () => {
+  const highlighted = highlightSnippet("Claim number CLM-48291 is open.", "CLM-48291");
+  assert.equal(highlighted.includes("<mark>CLM-48291</mark>"), true);
+});
+
+test("provider contact email normalization is deterministic", () => {
+  assert.equal(
+    buildProviderContactEmail("Dr. James Ortega, MD"),
+    "dr.james.ortega.md@records.example"
+  );
 });

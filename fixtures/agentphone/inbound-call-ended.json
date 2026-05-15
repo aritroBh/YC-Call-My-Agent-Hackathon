@@ -1,0 +1,13 @@
+{
+  "event": "call.ended",
+  "call_id": "ap-call-inbound-demo-001",
+  "direction": "inbound",
+  "from_number": "(916) 555-0142",
+  "to_number": "(415) 555-2742",
+  "duration_seconds": 244,
+  "transcript": "Hello, this is Maria Rodriguez. My phone is (916) 555-0142 and my email is m.rodriguez@email.com. I was rear-ended on Highway 50 in Sacramento, California on April 3, 2026. I have whiplash and lower back pain. I treated at UC Davis Medical Center, Mercy General Hospital, and with Dr. James Ortega, MD. My insurance is State Farm and the policy number is CAL-8847291. The other driver was James Wilson and the police report number is SPD-2026-0418.",
+  "status": "completed",
+  "started_at": "2026-05-15T14:30:00Z",
+  "ended_at": "2026-05-15T14:34:04Z",
+  "metadata": {}
+}

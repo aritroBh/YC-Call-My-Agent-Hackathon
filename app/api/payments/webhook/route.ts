@@ -1,48 +1,46 @@
 import { NextResponse } from "next/server";
-import { env } from "@/lib/env";
-import { requireAttorneyContext, verifySecret } from "@/lib/auth";
-import { confirmCasePayment, notifySpongeIfConfigured } from "@/lib/payments";
+import { requireAttorneyContext, verifyPaymentWebhookSecret } from "@/lib/auth";
+import { normalizePaymentWebhookBody } from "@/lib/normalizers";
+import { dispatchAgents } from "@/lib/workflows";
+import { markPaymentPaidByProviderId, notifySpongeIfConfigured } from "@/lib/payments";
 
 export async function POST(request: Request) {
-  if (!verifySecret(request, env.PAYMENT_WEBHOOK_SECRET)) {
+  if (!verifyPaymentWebhookSecret(request)) {
     return NextResponse.json({ ok: false, error: "Webhook auth failed." }, { status: 401 });
   }
 
   const attorney = await requireAttorneyContext(request);
-  const body = (await request.json()) as {
-    caseId?: string;
-    amountCents?: number;
-    currency?: string;
-    providerRef?: string;
-    status?: string;
-  };
+  const body = normalizePaymentWebhookBody(await request.json());
 
-  if (!body.caseId) {
-    return NextResponse.json({ ok: false, error: "caseId required." }, { status: 400 });
+  if (!body.paymentProviderId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "paymentProviderId required."
+      },
+      { status: 400 }
+    );
   }
 
-  if (body.status && body.status !== "CONFIRMED" && body.status !== "SUCCEEDED") {
+  if (!["PAID", "SUCCEEDED", "CONFIRMED", "MOCK_PAID"].includes(body.status.toUpperCase())) {
     return NextResponse.json({
       ok: true,
-      status: "held",
-      message: "Payment not confirmed. Case remains at RETAINER_SENT."
+      status: "ignored"
     });
   }
 
-  await notifySpongeIfConfigured(body);
-  const payment = await confirmCasePayment(
-    body.caseId,
-    attorney.attorneyId,
-    {
-      amountCents: body.amountCents ?? 50000,
-      currency: body.currency ?? "USD",
-      source: "webhook"
-    },
-    body.providerRef ?? "payment-webhook"
-  );
+  await notifySpongeIfConfigured(body.metadata);
+  const payment = await markPaymentPaidByProviderId(body.paymentProviderId, {
+    ...body.metadata,
+    amountCents: body.amountCents,
+    currency: body.currency
+  });
+
+  await dispatchAgents(payment.caseId, attorney);
 
   return NextResponse.json({
     ok: true,
-    paymentId: payment.id
+    paymentId: payment.id,
+    caseId: payment.caseId
   });
 }

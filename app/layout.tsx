@@ -13,7 +13,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="mission-shell antialiased">{children}</body>
     </html>
   );
 }

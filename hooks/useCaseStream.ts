@@ -10,6 +10,14 @@ type UseCaseStreamOptions = {
   onPollingFallback?: () => void;
 };
 
+function mergeEvents(current: CaseEvent[], incoming: CaseEvent) {
+  if (current.some((event) => event.id === incoming.id)) {
+    return current;
+  }
+
+  return [...current, incoming].slice(-60);
+}
+
 export function useCaseStream({
   caseId,
   onEvent,
@@ -18,15 +26,33 @@ export function useCaseStream({
   const [state, setState] = useState<CaseStreamState>({
     connected: false,
     reconnecting: false,
-    lastEvent: null
+    lastEvent: null,
+    events: []
   });
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const onEventRef = useRef(onEvent);
+  const onPollingFallbackRef = useRef(onPollingFallback);
 
   useEffect(() => {
-    let closed = false;
+    onEventRef.current = onEvent;
+  }, [onEvent]);
+
+  useEffect(() => {
+    onPollingFallbackRef.current = onPollingFallback;
+  }, [onPollingFallback]);
+
+  useEffect(() => {
+    let disposed = false;
     let attempts = 0;
     let source: EventSource | null = null;
+
+    const clearReconnect = () => {
+      if (reconnectTimer.current) {
+        clearTimeout(reconnectTimer.current);
+        reconnectTimer.current = null;
+      }
+    };
 
     const clearPoll = () => {
       if (pollTimer.current) {
@@ -41,20 +67,22 @@ export function useCaseStream({
       }
 
       pollTimer.current = setInterval(() => {
-        onPollingFallback?.();
+        onPollingFallbackRef.current?.();
       }, 5000);
     };
 
     const connect = () => {
-      if (closed) {
+      if (disposed) {
         return;
       }
 
-      clearPoll();
+      clearReconnect();
+      source?.close();
       source = new EventSource(`/api/cases/${caseId}/stream`);
 
       source.onopen = () => {
         attempts = 0;
+        clearPoll();
         setState((current) => ({
           ...current,
           connected: true,
@@ -63,13 +91,18 @@ export function useCaseStream({
       };
 
       source.onmessage = (message) => {
+        if (!message.data) {
+          return;
+        }
+
         const event = JSON.parse(message.data) as CaseEvent;
-        setState({
+        setState((current) => ({
           connected: true,
           reconnecting: false,
-          lastEvent: event
-        });
-        onEvent?.(event);
+          lastEvent: event,
+          events: mergeEvents(current.events, event)
+        }));
+        onEventRef.current?.(event);
       };
 
       source.onerror = () => {
@@ -85,17 +118,21 @@ export function useCaseStream({
       };
     };
 
+    setState({
+      connected: false,
+      reconnecting: false,
+      lastEvent: null,
+      events: []
+    });
     connect();
 
     return () => {
-      closed = true;
+      disposed = true;
       source?.close();
       clearPoll();
-      if (reconnectTimer.current) {
-        clearTimeout(reconnectTimer.current);
-      }
+      clearReconnect();
     };
-  }, [caseId, onEvent, onPollingFallback]);
+  }, [caseId]);
 
   return state;
 }

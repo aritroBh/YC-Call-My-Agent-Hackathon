@@ -1,5 +1,3 @@
-type Listener = (event: CaseEvent) => void;
-
 export type CaseEvent = {
   id: string;
   caseId: string;
@@ -7,6 +5,17 @@ export type CaseEvent = {
   createdAt: string;
   payload?: Record<string, unknown>;
 };
+
+export type CaseEventInput =
+  | string
+  | {
+      type: string;
+      payload?: Record<string, unknown>;
+      createdAt?: string;
+      id?: string;
+    };
+
+type Listener = (event: CaseEvent) => void;
 
 const globalState = globalThis as typeof globalThis & {
   __claimrunnerEvents?: {
@@ -28,40 +37,63 @@ const state =
 
 export function publishCaseEvent(
   caseId: string,
-  type: string,
+  event: CaseEventInput,
   payload?: Record<string, unknown>
 ) {
-  const event: CaseEvent = {
-    id: crypto.randomUUID(),
-    caseId,
-    type,
-    createdAt: new Date().toISOString(),
-    payload
-  };
+  const normalized: CaseEvent =
+    typeof event === "string"
+      ? {
+          id: crypto.randomUUID(),
+          caseId,
+          type: event,
+          createdAt: new Date().toISOString(),
+          payload
+        }
+      : {
+          id: event.id ?? crypto.randomUUID(),
+          caseId,
+          type: event.type,
+          createdAt: event.createdAt ?? new Date().toISOString(),
+          payload: event.payload
+        };
 
   const history = state.history.get(caseId) ?? [];
-  history.push(event);
+  history.push(normalized);
   state.history.set(caseId, history.slice(-100));
 
   const listeners = state.listeners.get(caseId);
-  listeners?.forEach((listener) => listener(event));
-  return event;
+  listeners?.forEach((listener) => listener(normalized));
+
+  return normalized;
 }
 
 export function getCaseEventHistory(caseId: string) {
   return state.history.get(caseId) ?? [];
 }
 
-export function subscribeToCase(caseId: string, listener: Listener) {
+export function subscribeCaseEvents(caseId: string, callback: Listener) {
   const listeners = state.listeners.get(caseId) ?? new Set<Listener>();
-  listeners.add(listener);
+  listeners.add(callback);
   state.listeners.set(caseId, listeners);
 
   return () => {
     const current = state.listeners.get(caseId);
-    current?.delete(listener);
+    current?.delete(callback);
     if (current && current.size === 0) {
       state.listeners.delete(caseId);
     }
   };
+}
+
+export const subscribeToCase = subscribeCaseEvents;
+
+export function clearCaseEventHistory(caseId?: string) {
+  if (caseId) {
+    state.history.delete(caseId);
+    state.listeners.delete(caseId);
+    return;
+  }
+
+  state.history.clear();
+  state.listeners.clear();
 }

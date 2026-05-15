@@ -1,5 +1,11 @@
 export const DEMO_BANNER = "Live demo mode — no real legal matter.";
 
+export const demoAttorney = {
+  name: "Davis Law Firm",
+  email: "demo@claimrunner.ai",
+  barNumber: "DEMO-12345"
+};
+
 export const demoClient = {
   clientName: "Maria Rodriguez",
   phone: "(916) 555-0142",
@@ -14,7 +20,7 @@ export const demoClient = {
   ],
   insuranceCarrier: "State Farm",
   policyNumber: "CAL-8847291",
-  opposingParty: "Jordan Keller",
+  opposingParty: "James Wilson",
   policeReportNumber: "SPD-2026-0418"
 };
 
@@ -26,6 +32,9 @@ export const demoClaim = {
   coverageConfirmed: true,
   claimOpened: true,
   callSuccessful: true,
+  failureReason: null,
+  confidence: 95,
+  needsReview: false,
   notes: "Coverage confirmed and claim opened."
 };
 
@@ -58,15 +67,24 @@ export function buildDemoIntakeTranscript() {
     "I have whiplash and lower back pain.",
     "I treated at UC Davis Medical Center, Mercy General Hospital, and with Dr. James Ortega, MD.",
     "My insurance is State Farm and the policy number is CAL-8847291.",
-    "The other driver was Jordan Keller and the police report number is SPD-2026-0418."
+    "The other driver was James Wilson and the police report number is SPD-2026-0418."
   ].join(" ");
 }
 
 export function buildDemoInsuranceTranscript() {
   return [
-    "This is Dana Roberts with State Farm claims.",
-    "Coverage is confirmed under policy CAL-8847291.",
-    "The claim is now open and the claim number is CLM-48291.",
-    "My direct line is (916) 555-0847 and my email is dana.roberts@statefarm.example."
+    "Your claim number will be CLM-48291. Your adjuster will be Dana Roberts, her direct line is (916) 555-0847. Coverage was in effect."
   ].join(" ");
+}
+
+export function buildDemoUcDavisTranscript() {
+  return "We received the HIPAA authorization. Records and itemized bills will be ready in 7 business days by email.";
+}
+
+export function buildDemoMercyTranscript() {
+  return "We received the authorization. Turnaround is about 10 business days. We can send by fax.";
+}
+
+export function buildDemoOrtegaTranscript() {
+  return "No answer after two attempts. Manual follow-up needed.";
 }

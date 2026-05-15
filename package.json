@@ -7,11 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --project tsconfig.typecheck.json --noEmit --incremental false",
     "test": "tsx --test tests/**/*.test.ts",
     "prisma:generate": "prisma generate",
     "db:push": "prisma db push",
     "seed": "tsx prisma/seed.ts",
+    "seed:db": "tsx scripts/seed-db.ts",
+    "verify-live-demo": "tsx scripts/verify-live-demo.ts",
+    "live-demo-check": "tsx scripts/live-demo-check.ts",
     "postinstall": "prisma generate"
   },
   "prisma": {

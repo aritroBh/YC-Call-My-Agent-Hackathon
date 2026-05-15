@@ -9,3 +9,7 @@ coverage
 dist
 *.tsbuildinfo
 prisma/dev.db
+.next-dev.log
+.next-dev.err
+.next-start.log
+.next-start.err

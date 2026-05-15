@@ -1,0 +1,13 @@
+{
+  "claimNumber": "CLM-48291",
+  "adjusterName": "Dana Roberts",
+  "adjusterPhone": "(916) 555-0847",
+  "adjusterEmail": "dana.roberts@statefarm.example",
+  "coverageConfirmed": true,
+  "claimOpened": true,
+  "callSuccessful": true,
+  "failureReason": null,
+  "confidence": 95,
+  "needsReview": false,
+  "notes": "Caller confirmed claim opened. Adjuster Dana Roberts assigned. Direct line provided. Coverage confirmed active on April 3, 2026."
+}
