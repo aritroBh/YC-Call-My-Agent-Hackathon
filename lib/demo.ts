@@ -221,3 +221,9 @@ export async function seedDemoCase() {
 export function buildDemoBaseUrl() {
   return env.APP_BASE_URL;
 }
+
+export async function runDemoFullFlow() {
+  await resetDemoData();
+  const caseData = await seedDemoCase();
+  return { case: caseData, caseId: caseData.id };
+}

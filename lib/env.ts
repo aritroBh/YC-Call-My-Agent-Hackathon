@@ -20,15 +20,15 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-1.5-flash"),
   AGENTPHONE_API_KEY: z.string().optional(),
-  AGENTPHONE_BASE_URL: z.string().url().optional(),
+  AGENTPHONE_BASE_URL: z.string().optional(),
   AGENTMAIL_API_KEY: z.string().optional(),
-  AGENTMAIL_BASE_URL: z.string().url().optional(),
+  AGENTMAIL_BASE_URL: z.string().optional(),
   MOSS_API_KEY: z.string().optional(),
-  MOSS_BASE_URL: z.string().url().optional(),
+  MOSS_BASE_URL: z.string().optional(),
   SUPERMEMORY_API_KEY: z.string().optional(),
-  SUPERMEMORY_BASE_URL: z.string().url().optional(),
+  SUPERMEMORY_BASE_URL: z.string().optional(),
   SPONGE_API_KEY: z.string().optional(),
-  SPONGE_BASE_URL: z.string().url().optional(),
+  SPONGE_BASE_URL: z.string().optional(),
   BROWSER_USE_API_KEY: z.string().optional()
 });
 
