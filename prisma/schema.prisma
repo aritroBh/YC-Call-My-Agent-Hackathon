@@ -292,6 +292,23 @@ model Payment {
   @@index([status])
 }
 
+model WebhookEvent {
+  id        String   @id @default(cuid())
+  provider  String
+  eventType String
+  payload   Json?
+  status    String   @default("received")
+  caseId    String?
+  taskId    String?
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([provider])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("WebhookEvent")
+}
+
 model ClientComm {
   id         String   @id @default(cuid())
   caseId      String

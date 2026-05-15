@@ -10,7 +10,7 @@ import {
 } from "@prisma/client";
 import type { AttorneyContext } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { env } from "@/lib/env";
+import { env, getMode } from "@/lib/env";
 import { publishCaseEvent } from "@/lib/events";
 import {
   buildDemoInsuranceTranscript,
@@ -58,12 +58,12 @@ function toJsonValue(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
 }
 
-function scheduleBackground(work: () => Promise<void>) {
-  setTimeout(() => {
-    void work().catch((error) => {
-      console.error("[claimrunner-background]", error);
-    });
-  }, 0);
+async function executeBackgroundWork(label: string, work: () => Promise<void>) {
+  try {
+    await work();
+  } catch (error) {
+    console.error(`[claimrunner-background:${label}]`, error);
+  }
 }
 
 function isPendingAgentStatus(status: AgentStatus) {
@@ -381,7 +381,7 @@ async function completeInsuranceTaskFromCall(
       }
     });
 
-    scheduleBackground(async () => {
+    await executeBackgroundWork("comms-after-insurance", async () => {
       await runCommsAgent(task.caseId, attorney, "insurance_opened");
     });
   }
@@ -528,15 +528,32 @@ export async function createCaseFromIntake(
   attorney: AttorneyContext,
   input: IntakeInput
 ) {
-  const mockIntake: IntakeExtraction = {
-    ...demoClient
-  };
+  const mockIntake: IntakeExtraction = (() => {
+    if (getMode() === "live_demo" || getMode() === "production") {
+      return {
+        clientName: null,
+        phone: null,
+        email: null,
+        accidentDate: null,
+        accidentLocation: null,
+        injuryDescription: null,
+        treatingProviders: [],
+        insuranceCarrier: null,
+        policyNumber: null,
+        opposingParty: null,
+        policeReportNumber: null
+      };
+    }
+    return { ...demoClient };
+  })();
 
   const extraction = await extractIntake(input.transcript, mockIntake);
   const providers =
     extraction.data.treatingProviders.length > 0
       ? extraction.data.treatingProviders
-      : [...demoClient.treatingProviders];
+      : getMode() === "live_demo" || getMode() === "production"
+        ? []
+        : [...demoClient.treatingProviders];
 
   const caseRecord = await db.case.create({
     data: {
@@ -645,7 +662,7 @@ export async function createCaseFromIntake(
   await storeCaseFactsMemory(caseRecord.id, extraction.data, attorney.demoMode);
 
   if (env.USE_MOCK_RETAINER || attorney.demoMode || input.demoMode) {
-    scheduleBackground(async () => {
+    await executeBackgroundWork("mock-retainer-dispatch", async () => {
       if (payment.paymentProviderId) {
         await markPaymentPaidByProviderId(payment.paymentProviderId, {
           mock: true,
@@ -711,7 +728,7 @@ export async function dispatchAgents(caseId: string, attorney: AttorneyContext) 
     }
   });
 
-  scheduleBackground(async () => {
+  await executeBackgroundWork("agent-dispatch", async () => {
     await Promise.allSettled([
       runInsuranceAgent(caseId, attorney),
       runRecordsAgent(caseId, attorney),
@@ -754,8 +771,20 @@ export async function runInsuranceAgent(
     }
   });
 
+  const outboundNumber = (() => {
+    if (getMode() === "live_demo" || getMode() === "production") {
+      if (!env.AGENTPHONE_TEST_OUTBOUND_NUMBER) {
+        throw new Error(
+          "AGENTPHONE_TEST_OUTBOUND_NUMBER must be set in live_demo/production mode."
+        );
+      }
+      return env.AGENTPHONE_TEST_OUTBOUND_NUMBER;
+    }
+    return caseRecord.insuranceClaim?.adjusterPhone ?? env.AGENTPHONE_TEST_OUTBOUND_NUMBER ?? "(800) 782-8332";
+  })();
+
   const outboundCall = await placeOutboundCall({
-    to: caseRecord.insuranceClaim?.adjusterPhone ?? "(800) 782-8332",
+    to: outboundNumber,
     caseId,
     taskId: task.id,
     purpose: "insurance_claim",
@@ -774,7 +803,7 @@ export async function runInsuranceAgent(
   });
 
   if (outboundCall.mock && outboundCall.transcript) {
-    scheduleBackground(async () => {
+    await executeBackgroundWork("insurance-call-complete", async () => {
       await completeInsuranceTaskFromCall(attorney, task.id, {
         caseId,
         taskId: task.id,
@@ -907,7 +936,7 @@ export async function runRecordsAgent(
     });
 
     if (outboundCall.mock && outboundCall.transcript) {
-      scheduleBackground(async () => {
+      await executeBackgroundWork("records-call-complete", async () => {
         await completeRecordsTaskFromCall(attorney, task.id, {
           caseId,
           taskId: task.id,

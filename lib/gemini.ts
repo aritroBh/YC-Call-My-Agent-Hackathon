@@ -1,4 +1,4 @@
-import { env } from "@/lib/env";
+import { env, getMode } from "@/lib/env";
 import { LEGAL_SAFETY_GUARDRAILS } from "@/lib/prompts";
 
 type StructuredOptions<T> = {
@@ -28,7 +28,11 @@ export async function generateStructured<T>({
   mock,
   timeoutMs = 15000
 }: StructuredOptions<T>): Promise<StructuredResult<T>> {
+  const mode = getMode();
   if (!env.GEMINI_API_KEY) {
+    if (mode === "live_demo" || mode === "production") {
+      throw new Error(`Gemini API key not configured. Cannot generate structured data in ${mode} mode.`);
+    }
     return { data: mock(), partial: false, source: "mock" };
   }
 
@@ -70,11 +74,15 @@ export async function generateStructured<T>({
     );
 
     if (!response.ok) {
+      const errMsg = `Gemini HTTP ${response.status}`;
+      if (mode === "live_demo" || mode === "production") {
+        throw new Error(errMsg);
+      }
       return {
         data: mock(),
         partial: true,
         source: "mock",
-        error: `Gemini HTTP ${response.status}`
+        error: errMsg
       };
     }
 
@@ -100,11 +108,15 @@ export async function generateStructured<T>({
       source: "gemini"
     };
   } catch (error) {
+    const errMsg = error instanceof Error ? error.message : "Unknown Gemini error";
+    if (mode === "live_demo" || mode === "production") {
+      throw new Error(`Gemini call failed: ${errMsg}`);
+    }
     return {
       data: mock(),
       partial: true,
       source: "mock",
-      error: error instanceof Error ? error.message : "Unknown Gemini error"
+      error: errMsg
     };
   } finally {
     clearTimeout(timer);

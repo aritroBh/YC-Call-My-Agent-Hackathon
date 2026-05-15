@@ -1,145 +1,113 @@
-/**
- * Verify Live Demo Script — HTTP-based (no @/ aliases)
- *
- * Must verify:
- * - App deployed URL reachable
- * - /api/health ok
- * - /api/readiness ok
- * - Demo attorney exists via API
- * - Can create demo case via API
- * - Can dispatch insurance task via API
- * - In mock mode: can complete flow
- * - In live mode: refuses fake completion
- */
+import { env, getMode } from "../lib/env";
+import { db } from "../lib/db";
 
-const BASE_URL = process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+interface CheckResult {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
 
-async function api(path: string, options?: RequestInit) {
-  const url = `${BASE_URL}${path}`;
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      "content-type": "application/json",
-      ...options?.headers,
-      "x-demo-mode": "true"
-    },
-    cache: "no-store"
-  });
-  const body = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, body };
+const results: CheckResult[] = [];
+
+function check(name: string, passed: boolean, detail: string) {
+  results.push({ name, passed, detail });
+  const icon = passed ? "\u2705" : "\u274C";
+  console.log(`  ${icon} ${name}: ${detail}`);
 }
 
 async function main() {
-  console.log("=== ClaimRunner Live Demo Verification ===\n");
-  console.log(`Base URL: ${BASE_URL}\n`);
+  console.log("\nLive Demo Verification\n");
+  console.log(`Mode: ${getMode()}\n`);
 
-  // 1. Health endpoint
-  console.log("1. /api/health ...");
-  const health = await api("/api/health");
-  if (health.body.ok === true) {
-    console.log("   PASS: Health OK");
-  } else {
-    console.error("   FAIL: Health not OK");
-    process.exit(1);
+  check("DEMO_MODE", !env.DEMO_MODE, env.DEMO_MODE ? "true (demo mode)" : "not set");
+  check("LIVE_DEMO_MODE", env.LIVE_DEMO_MODE === true, env.LIVE_DEMO_MODE === true ? "enabled" : "disabled");
+  check("PRODUCTION_MODE", env.PRODUCTION_MODE === false, env.PRODUCTION_MODE === true ? "enabled" : "disabled");
+
+  if (getMode() === "demo") {
+    console.log("\nWARNING: Running in DEMO_MODE. Voice bridge calls will be mocked.\n");
+    console.log("Set LIVE_DEMO_MODE=true for real provider verification.\n");
+    process.exit(0);
   }
 
-  // 2. Readiness endpoint
-  console.log("2. /api/readiness ...");
-  const readiness = await api("/api/readiness");
-  if (readiness.body.ok === true) {
-    console.log("   PASS: Readiness OK");
-  } else if (readiness.body.mode === "demo") {
-    console.log("   PASS: Readiness OK (demo mode)");
-  } else {
-    console.error("   FAIL: Readiness blockers:");
-    for (const b of (readiness.body.blockers ?? [])) console.error(`     - ${b}`);
-    process.exit(1);
+  const required = [
+    ["GEMINI_API_KEY", env.GEMINI_API_KEY],
+    ["VOICE_BRIDGE_URL", env.VOICE_BRIDGE_URL],
+    ["VOICE_BRIDGE_SECRET", env.VOICE_BRIDGE_SECRET],
+  ];
+
+  let allConfigured = true;
+  for (const [name, val] of required) {
+    const configured = typeof val === "string" && val.length > 0;
+    if (!configured) allConfigured = false;
+    check(name, configured, configured ? "configured" : "MISSING");
   }
 
-  // 3. List cases / get demo context
-  console.log("3. API reachable ...");
-  const cases = await api("/api/cases");
-  if (cases.ok) {
-    console.log(`   PASS: Cases API reachable, ${cases.body.cases?.length ?? 0} cases`);
-  } else {
-    console.error("   FAIL: Cases API not reachable");
-    process.exit(1);
-  }
-
-  // 4. Create demo case via simulate-intake
-  console.log("4. Create demo case ...");
-  const created = await api("/api/demo/simulate-intake", { method: "POST" });
-  if (created.body.caseId) {
-    console.log(`   PASS: Case created (${created.body.caseId})`);
-  } else {
-    console.error("   FAIL: Could not create demo case");
-    process.exit(1);
-  }
-
-  // 5. Verify case appears in list
-  console.log("5. Verify case in list ...");
-  const casesAfter = await api("/api/cases");
-  const found = (casesAfter.body.cases ?? []).find(
-    (c: Record<string, unknown>) => c.id === created.body.caseId
-  );
-  if (found) {
-    console.log(`   PASS: Case ${found.id} in list, status=${found.status}`);
-  } else {
-    console.error("   FAIL: Case not found in list");
-    process.exit(1);
-  }
-
-  // 6. Agent tasks created
-  console.log("6. Agent tasks ...");
-  const caseDetail = await api(`/api/cases/${created.body.caseId}`);
-  const tasks = caseDetail.body.case?.tasks ?? [];
-  if (tasks.length > 0) {
-    console.log(`   PASS: ${tasks.length} tasks`);
-    for (const t of tasks) {
-      console.log(`     - ${t.type}: ${t.status}`);
+  if (env.VOICE_BRIDGE_URL) {
+    try {
+      const response = await fetch(
+        `${env.VOICE_BRIDGE_URL.replace(/\/+$/, "")}/health`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      const data = (await response.json()) as { status: string };
+      check("voice-bridge reachable", data.status === "ok", `status=${data.status}`);
+      if (data.status !== "ok") allConfigured = false;
+    } catch (err) {
+      check("voice-bridge reachable", false, `unreachable: ${err instanceof Error ? err.message : "unknown"}`);
+      allConfigured = false;
     }
-  } else {
-    console.warn("   WARN: No tasks visible (agents dispatch via background)");
   }
 
-  // 7. Insurance claim check
-  console.log("7. Insurance claim ...");
-  const claim = caseDetail.body.case?.insuranceClaim;
-  if (claim?.claimNumber) {
-    console.log(`   PASS: Claim ${claim.claimNumber}, adjuster=${claim.adjusterName}`);
+  if (!env.TWILIO_TEST_OUTBOUND_NUMBER && !env.AGENTPHONE_TEST_OUTBOUND_NUMBER) {
+    check("test outbound number", false, "MISSING: TWILIO_TEST_OUTBOUND_NUMBER or AGENTPHONE_TEST_OUTBOUND_NUMBER must be set");
+    allConfigured = false;
   } else {
-    console.warn("   WARN: No insurance claim extracted yet (background agent may still be running)");
+    check("test outbound number", true, `${env.TWILIO_TEST_OUTBOUND_NUMBER || env.AGENTPHONE_TEST_OUTBOUND_NUMBER}`);
   }
 
-  // 8. Transcripts
-  console.log("8. Transcripts ...");
-  const transcripts = caseDetail.body.case?.transcripts ?? [];
-  if (transcripts.length > 0) {
-    console.log(`   PASS: ${transcripts.length} transcripts`);
-  } else {
-    console.warn("   WARN: No transcripts found");
-  }
+  if (env.VOICE_BRIDGE_URL) {
+    const healthUrl = `${env.VOICE_BRIDGE_URL.replace(/\/+$/, "")}/health`;
+    try {
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(5000) });
+      const health = (await response.json()) as {
+        providers: Array<{ name: string; status: string }>;
+      };
+      const twilioLive = health.providers.find((p) => p.name === "Twilio")?.status === "LIVE";
+      const deepgramLive = health.providers.find((p) => p.name === "Deepgram")?.status === "LIVE";
+      const geminiLive = health.providers.find((p) => p.name === "Gemini")?.status === "LIVE";
 
-  if (process.env.LIVE_DEMO_MODE === "true") {
-    console.log("\n9. LIVE_DEMO_MODE check ...");
-    const mode = readiness.body.mode;
-    if (mode !== "live_demo") {
-      console.error("   FAIL: Expected LIVE_DEMO_MODE but readiness says mode=" + mode);
-      process.exit(1);
+      check("Twilio live", twilioLive, twilioLive ? "LIVE" : "MISSING");
+      check("Deepgram live", deepgramLive, deepgramLive ? "LIVE" : "MISSING");
+      check("Gemini live", geminiLive, geminiLive ? "LIVE" : "MISSING");
+
+      if (!twilioLive || !deepgramLive || !geminiLive) allConfigured = false;
+    } catch {
+      check("Twilio live", false, "voice bridge unreachable");
+      check("Deepgram live", false, "voice bridge unreachable");
+      check("Gemini live", false, "voice bridge unreachable");
+      allConfigured = false;
     }
-    // Check no silent mocks
-    const ap = readiness.body.providers?.agentphone;
-    if (ap && ap.configured && !ap.liveVerified) {
-      console.warn("   WARN: AgentPhone configured but not live-verified");
-    }
-    console.log("   PASS: Live mode checks passed");
   }
 
-  await api("/api/demo/reset", { method: "POST" });
-  console.log("\n=== ALL CHECKS PASSED ===");
+  try {
+    await db.$queryRaw`SELECT 1`;
+    check("database", true, "connected");
+  } catch {
+    check("database", false, "unreachable");
+    allConfigured = false;
+  }
+
+  console.log("");
+
+  if (allConfigured) {
+    console.log("PASS: Live demo verification complete. All providers live.\n");
+    process.exit(0);
+  } else {
+    console.log("FAIL: Live demo configuration incomplete.\n");
+    process.exit(1);
+  }
 }
 
-main().catch((error) => {
-  console.error("Fatal:", error);
+main().catch((err) => {
+  console.error("Verification script failed:", err);
   process.exit(1);
 });

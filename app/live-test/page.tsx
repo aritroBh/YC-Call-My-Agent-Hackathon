@@ -30,6 +30,19 @@ type ReadinessResponse = {
   warnings: string[];
 };
 
+type VoiceBridgeHealth = {
+  ok: boolean;
+  status: string;
+  providers: Array<{
+    name: string;
+    configured: boolean;
+    status: "LIVE" | "MISSING";
+  }>;
+  lastCallSid?: string;
+  lastTranscript?: string;
+  lastExtraction?: Record<string, unknown>;
+};
+
 type RecentWebhooksResponse = {
   ok: boolean;
   orphanWebhooks: Array<Record<string, unknown>>;
@@ -83,7 +96,10 @@ const CHECKLIST = [
   { id: "insurance-claim", label: "InsuranceClaim updated" },
   { id: "sse", label: "SSE/polling updated UI" },
   { id: "agentmail", label: "AgentMail sent or explicit fallback" },
-  { id: "review-gate", label: "Review gate appeared" }
+  { id: "review-gate", label: "Review gate appeared" },
+  { id: "voice-bridge", label: "Voice bridge configured" },
+  { id: "vb-call-started", label: "Voice bridge call started" },
+  { id: "vb-call-completed", label: "Voice bridge callback received" }
 ];
 
 type ChecklistStatus = Record<string, boolean | "pending">;
@@ -96,8 +112,20 @@ export default function LiveTestPage() {
   const [error, setError] = useState<string | null>(null);
   const [outboundResult, setOutboundResult] = useState<string | null>(null);
   const [outboundCallId, setOutboundCallId] = useState<string | null>(null);
+  const [voiceBridgeHealth, setVoiceBridgeHealth] = useState<VoiceBridgeHealth | null>(null);
+  const [vbCallResult, setVbCallResult] = useState<string | null>(null);
+  const [vbCallSid, setVbCallSid] = useState<string | null>(null);
+  const [vbError, setVbError] = useState<string | null>(null);
   const [selectedCase, setSelectedCase] = useState<CaseSummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistStatus>({});
+
+  const fetchVoiceBridgeHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/live-test/voice-bridge/readiness", { cache: "no-store" });
+      const data = (await res.json()) as VoiceBridgeHealth;
+      setVoiceBridgeHealth(data);
+    } catch { /* ignore */ }
+  }, []);
 
   const fetchReadiness = useCallback(async () => {
     try {
@@ -116,7 +144,10 @@ export default function LiveTestPage() {
         "insurance-claim": "pending",
         sse: "pending",
         agentmail: "pending",
-        "review-gate": "pending"
+        "review-gate": "pending",
+        "voice-bridge": data.providers.voiceBridge?.configured ?? false,
+        "vb-call-started": "pending",
+        "vb-call-completed": "pending"
       };
       setChecklist(cl);
     } catch { /* ignore */ }
@@ -155,16 +186,49 @@ export default function LiveTestPage() {
     } catch { /* ignore */ }
   }, []);
 
+  async function placeVoiceBridgeTestCall() {
+    setBusy("voice-bridge");
+    setVbError(null);
+    setVbCallResult(null);
+    setVbCallSid(null);
+    try {
+      const res = await fetch("/api/live-test/voice-bridge/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        callSid?: string;
+        mock?: boolean;
+        error?: string;
+      };
+      if (data.ok) {
+        setVbCallResult(`Voice bridge call ${data.mock ? "mock" : "real"} placed (${data.callSid})`);
+        setVbCallSid(data.callSid ?? null);
+        if (data.callSid) {
+          setChecklist((prev) => ({ ...prev, "outbound-call": true }));
+        }
+      } else {
+        setVbError(data.error ?? "Failed to place voice bridge call");
+      }
+    } catch (e) {
+      setVbError(e instanceof Error ? e.message : "Network error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   useEffect(() => {
     void fetchReadiness();
     void fetchCases();
     void fetchWebhooks();
+    void fetchVoiceBridgeHealth();
     const interval = setInterval(() => {
       void fetchCases();
       void fetchWebhooks();
     }, 5000);
     return () => clearInterval(interval);
-  }, [fetchReadiness, fetchCases, fetchWebhooks]);
+  }, [fetchReadiness, fetchCases, fetchWebhooks, fetchVoiceBridgeHealth]);
 
   async function loadCaseDetail(caseId: string) {
     try {
@@ -321,9 +385,9 @@ export default function LiveTestPage() {
           </div>
         )}
 
-        {/* Outbound Call Test */}
+        {/* Outbound Call Test (AgentPhone) */}
         <section className="panel-card p-5">
-          <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">Outbound Call Test</h2>
+          <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">Outbound Call Test (AgentPhone)</h2>
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void placeTestOutboundCall()} disabled={busy === "outbound"}
               className="inline-flex items-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60">
@@ -338,6 +402,46 @@ export default function LiveTestPage() {
           )}
           {error && (
             <div className="mt-3 rounded-xl border border-red-500/20 bg-red-500/8 p-3 text-sm text-red-200">{error}</div>
+          )}
+        </section>
+
+        {/* Voice Bridge Outbound Call Test (Twilio + Deepgram) */}
+        <section className="panel-card p-5">
+          <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">Voice Bridge (Twilio + Deepgram)</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void placeVoiceBridgeTestCall()} disabled={busy === "voice-bridge"}
+              className="inline-flex items-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60">
+              <Phone className="h-4 w-4" />
+              {busy === "voice-bridge" ? "Placing call..." : "Place voice bridge test call"}
+            </button>
+          </div>
+          {vbCallResult && (
+            <div className="mt-3 rounded-xl border border-emerald-500/20 bg-emerald-500/8 p-3 text-sm text-emerald-200">
+              {vbCallResult} {vbCallSid && <span className="font-mono">SID: {vbCallSid}</span>}
+            </div>
+          )}
+          {vbError && (
+            <div className="mt-3 rounded-xl border border-red-500/20 bg-red-500/8 p-3 text-sm text-red-200">{vbError}</div>
+          )}
+          {voiceBridgeHealth && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {voiceBridgeHealth.providers.map((p) => (
+                <div key={p.name} className={`rounded-full px-3 py-1 text-xs font-medium ${
+                  p.status === "LIVE"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-gray-500/15 text-gray-400"
+                }`}>
+                  {p.name} {p.status === "LIVE" ? "LIVE" : "MISSING"}
+                </div>
+              ))}
+              {vbCallSid && (
+                <div className="w-full mt-2 rounded-xl border border-white/6 bg-black/12 p-3 text-xs text-[var(--text-muted)]">
+                  <p><strong className="text-[var(--text-primary)]">Source:</strong> Twilio + Deepgram live call</p>
+                  <p><strong className="text-[var(--text-primary)]">callSid:</strong> <span className="font-mono">{vbCallSid}</span></p>
+                  <p><strong className="text-[var(--text-primary)]">transcript stored:</strong> pending callback</p>
+                </div>
+              )}
+            </div>
           )}
         </section>
 

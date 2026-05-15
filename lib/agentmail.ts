@@ -1,4 +1,4 @@
-import { env } from "@/lib/env";
+import { env, getMode } from "@/lib/env";
 import { enforceSafeClientMessage } from "@/lib/sanitize";
 
 type SendMessageInput = {
@@ -21,7 +21,13 @@ export async function sendMessage(
     ? enforceSafeClientMessage(input.body)
     : input.body;
 
-  if (input.demoMode || !env.AGENTMAIL_API_KEY || !env.AGENTMAIL_BASE_URL) {
+  const mode = getMode();
+  if (input.demoMode || mode === "demo" || !env.AGENTMAIL_API_KEY || !env.AGENTMAIL_BASE_URL) {
+    if ((mode === "live_demo" || mode === "production") && !env.AGENTMAIL_ALLOW_MOCK) {
+      throw new Error(
+        `AgentMail not configured and mock not allowed in ${mode} mode.`
+      );
+    }
     return {
       externalId: `mock-${input.channel.toLowerCase()}-${Date.now()}`,
       status: "MOCKED"

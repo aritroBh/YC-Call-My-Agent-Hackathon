@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-import { env } from "@/lib/env";
+import { env, getMode } from "@/lib/env";
 
 export type AttorneyContext = {
   attorneyId: string;
@@ -78,10 +78,12 @@ export async function getOrCreateHackathonAttorney() {
 }
 
 export async function requireAttorneyContext(request?: Request): Promise<AttorneyContext> {
+  const mode = getMode();
   const useDemo =
-    env.DEMO_MODE ||
-    process.env.NODE_ENV === "test" ||
-    request?.headers.get("x-demo-mode") === "true";
+    mode === "demo" &&
+    (env.DEMO_MODE ||
+      process.env.NODE_ENV === "test" ||
+      request?.headers.get("x-demo-mode") === "true");
 
   if (useDemo) {
     const attorney = await getOrCreateDemoAttorney();
@@ -147,13 +149,14 @@ export function verifyAgentPhoneSecret(request: Request) {
     return true;
   }
 
-  return env.AGENTPHONE_SECRET
-    ? verifySecret(request, env.AGENTPHONE_SECRET, [
-        "x-agentphone-secret",
-        "x-webhook-secret",
-        "authorization"
-      ])
-    : false;
+  const secret = env.AGENTPHONE_WEBHOOK_SECRET || env.AGENTPHONE_SECRET;
+  if (!secret) return false;
+
+  return verifySecret(request, secret, [
+    "x-agentphone-secret",
+    "x-webhook-secret",
+    "authorization"
+  ]);
 }
 
 export function verifyPaymentWebhookSecret(request: Request) {

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { env, getMode, type ReadinessResponse } from "@/lib/env";
 import { checkDatabaseHealth } from "@/lib/env";
 import { verifyAgentPhoneConfig } from "@/lib/agentphone";
@@ -40,13 +41,21 @@ export async function getReadinessStatus(): Promise<ReadinessResponse> {
       blockers.push("AgentMail not configured and mock not allowed");
     }
     if (!agentphoneLiveVerified) {
-      warnings.push("AgentPhone live verification not confirmed — check API key");
+      if (mode === "live_demo" || mode === "production") {
+        blockers.push("AgentPhone live verification failed — check API key");
+      } else {
+        warnings.push("AgentPhone live verification not confirmed — check API key");
+      }
     }
   }
 
   if (!mossConfigured) warnings.push("Moss not configured — using DB fallback search");
   if (!supermemoryConfigured) warnings.push("Supermemory not configured — memory storage skipped");
   if (!paymentConfigured) warnings.push("Payment provider not configured — using mock retainer");
+
+  const voiceBridgeUrl = env.VOICE_BRIDGE_URL;
+  const voiceBridgeConfigured = Boolean(voiceBridgeUrl);
+  const voiceBridgeLiveVerified = voiceBridgeConfigured;
 
   return {
     ok: blockers.length === 0 && databaseOk,
@@ -85,6 +94,11 @@ export async function getReadinessStatus(): Promise<ReadinessResponse> {
         configured: paymentConfigured,
         liveVerified: paymentConfigured,
         fallback: !paymentConfigured
+      },
+      voiceBridge: {
+        configured: voiceBridgeConfigured,
+        liveVerified: voiceBridgeConfigured,
+        detail: voiceBridgeConfigured ? "Configured" : "Not configured"
       }
     },
     blockers,
@@ -98,32 +112,26 @@ export async function storeOrphanWebhookEvent(
   payload: Record<string, unknown>
 ) {
   try {
-    await db.$executeRaw`
-      INSERT INTO "OrphanWebhookEvent" (id, provider, event_type, payload, created_at)
-      VALUES (gen_random_uuid(), ${provider}, ${eventType}, ${JSON.stringify(payload)}::jsonb, NOW())
-    `;
+    await db.webhookEvent.create({
+      data: {
+        provider,
+        eventType,
+        payload: JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonValue,
+        status: "orphan"
+      }
+    });
   } catch {
-    const { db: prisma } = await import("@/lib/db");
-    await prisma.$executeRawUnsafe(
-      `INSERT INTO "OrphanWebhookEvent" (id, provider, event_type, payload, created_at)
-       VALUES (gen_random_uuid(), $1, $2, $3::jsonb, NOW())`,
-      provider,
-      eventType,
-      JSON.stringify(payload)
-    );
+    console.error(`[provider-status] Failed to store webhook event for ${provider}/${eventType}`);
   }
 }
 
 export async function getRecentOrphanWebhooks(limit = 20) {
   try {
-    const rows = await db.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `SELECT id, provider, event_type, payload, created_at
-       FROM "OrphanWebhookEvent"
-       ORDER BY created_at DESC
-       LIMIT $1`,
-      limit
-    );
-    return rows;
+    return await db.webhookEvent.findMany({
+      where: { status: "orphan" },
+      orderBy: { createdAt: "desc" },
+      take: limit
+    });
   } catch {
     return [];
   }

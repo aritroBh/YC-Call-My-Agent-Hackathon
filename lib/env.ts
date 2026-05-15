@@ -52,6 +52,14 @@ const envSchema = z.object({
   SUPERMEMORY_BASE_URL: z.string().url().optional(),
   SPONGE_API_KEY: z.string().optional(),
   SPONGE_BASE_URL: z.string().url().optional(),
+  VOICE_BRIDGE_URL: z.string().url().optional(),
+  VOICE_BRIDGE_SECRET: z.string().optional(),
+  CLAIMRUNNER_VOICE_BRIDGE_SECRET: z.string().optional(),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_PHONE_NUMBER: z.string().optional(),
+  TWILIO_TEST_OUTBOUND_NUMBER: z.string().optional(),
+  DEEPGRAM_API_KEY: z.string().optional(),
   BROWSER_USE_API_KEY: z.string().optional()
 });
 
@@ -97,6 +105,14 @@ const parsed = envSchema.parse({
   SUPERMEMORY_BASE_URL: process.env.SUPERMEMORY_BASE_URL,
   SPONGE_API_KEY: process.env.SPONGE_API_KEY,
   SPONGE_BASE_URL: process.env.SPONGE_BASE_URL,
+  VOICE_BRIDGE_URL: process.env.VOICE_BRIDGE_URL,
+  VOICE_BRIDGE_SECRET: process.env.VOICE_BRIDGE_SECRET ?? process.env.CLAIMRUNNER_VOICE_BRIDGE_SECRET,
+  CLAIMRUNNER_VOICE_BRIDGE_SECRET: process.env.CLAIMRUNNER_VOICE_BRIDGE_SECRET ?? process.env.VOICE_BRIDGE_SECRET,
+  TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID,
+  TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN,
+  TWILIO_PHONE_NUMBER: process.env.TWILIO_PHONE_NUMBER,
+  TWILIO_TEST_OUTBOUND_NUMBER: process.env.TWILIO_TEST_OUTBOUND_NUMBER,
+  DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
   BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY
 });
 
@@ -167,6 +183,7 @@ export type ReadinessResponse = {
     moss: { configured: boolean; liveVerified: boolean; fallback: boolean };
     supermemory: { configured: boolean; liveVerified: boolean; fallback: boolean };
     payment: { configured: boolean; liveVerified: boolean; fallback: boolean };
+    voiceBridge: { configured: boolean; liveVerified: boolean; detail: string };
   };
   blockers: string[];
   warnings: string[];
@@ -185,6 +202,7 @@ export type HealthStatus = {
     supermemory: ProviderStatus;
     payment: ProviderStatus;
     browserUse: ProviderStatus;
+    voiceBridge: ProviderStatus;
   };
   warnings: string[];
 };
@@ -225,7 +243,8 @@ export async function getHealthStatus(): Promise<HealthStatus> {
     moss: providerCheck("moss", Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL)),
     supermemory: providerCheck("supermemory", Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL)),
     payment: providerCheck("payment", Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL)),
-    browserUse: providerCheck("browserUse", Boolean(env.BROWSER_USE_API_KEY))
+    browserUse: providerCheck("browserUse", Boolean(env.BROWSER_USE_API_KEY)),
+    voiceBridge: providerCheck("voiceBridge", Boolean(env.VOICE_BRIDGE_URL))
   };
 
   for (const [name, status] of Object.entries(providers)) {
@@ -258,7 +277,8 @@ export function providerStatus() {
       moss: Boolean(env.MOSS_API_KEY && env.MOSS_BASE_URL),
       supermemory: Boolean(env.SUPERMEMORY_API_KEY && env.SUPERMEMORY_BASE_URL),
       sponge: Boolean(env.SPONGE_API_KEY && env.SPONGE_BASE_URL),
-      browserUse: Boolean(env.BROWSER_USE_API_KEY)
+      browserUse: Boolean(env.BROWSER_USE_API_KEY),
+      voiceBridge: Boolean(env.VOICE_BRIDGE_URL)
     }
   };
 }

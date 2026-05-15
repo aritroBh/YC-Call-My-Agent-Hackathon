@@ -124,7 +124,13 @@ export async function initiateOutboundCall(input: {
   providerId?: string;
   purpose?: string;
 }): Promise<OutboundCallResult> {
-  if (getMode() === "demo" || !env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
+  const mode = getMode();
+  if (mode === "demo" || !env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
+    if (mode === "live_demo" || mode === "production") {
+      throw new Error(
+        `AgentPhone API key or base URL not configured. Cannot initiate outbound call in ${mode} mode.`
+      );
+    }
     const isInsurance = input.purpose === "insurance_claim" || input.agentType === "INSURANCE_CARRIER";
     const { buildDemoInsuranceTranscript, demoClaim } = await import("@/lib/demo-content");
     return {
@@ -137,6 +143,7 @@ export async function initiateOutboundCall(input: {
     };
   }
 
+  const webhookBase = env.APP_BASE_URL || env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const response = await fetch(`${env.AGENTPHONE_BASE_URL}/calls`, {
     method: "POST",
     headers: {
@@ -145,6 +152,10 @@ export async function initiateOutboundCall(input: {
     },
     body: JSON.stringify({
       to: input.to,
+      system_prompt: input.agentType === "INSURANCE_CARRIER"
+        ? "You are calling an insurance carrier to open a claim. Ask for the claim number, adjuster name, and confirm coverage. Be professional and concise."
+        : "You are calling a medical records department to request patient records. Confirm HIPAA authorization receipt and ask for estimated turnaround time.",
+      webhook_url: `${webhookBase}/api/calls/webhook`,
       metadata: {
         caseId: input.caseId,
         taskId: input.taskId ?? "",
@@ -201,7 +212,13 @@ export async function verifyAgentPhoneConfig(): Promise<{ ok: boolean; detail: s
 }
 
 export async function placeTestCall(to: string): Promise<{ callId: string }> {
+  const mode = getMode();
   if (!env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
+    if (mode === "live_demo" || mode === "production") {
+      throw new Error(
+        `AgentPhone API key or base URL not configured. Cannot place test call in ${mode} mode.`
+      );
+    }
     return { callId: `mock-test-call-${Date.now()}` };
   }
 
@@ -229,7 +246,13 @@ export async function placeTestCall(to: string): Promise<{ callId: string }> {
 export async function placeOutboundCall(
   request: OutboundCallRequest
 ): Promise<OutboundCallResult> {
-  if (request.demoMode || getMode() === "demo" || !env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
+  const mode = getMode();
+  if (request.demoMode || mode === "demo" || !env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
+    if (mode === "live_demo" || mode === "production") {
+      throw new Error(
+        `AgentPhone API key or base URL not configured. Cannot place outbound call in ${mode} mode.`
+      );
+    }
     if (request.purpose === "insurance_claim") {
       const { buildDemoInsuranceTranscript, demoClaim } = await import("@/lib/demo-content");
       return {
