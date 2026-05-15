@@ -50,6 +50,26 @@ function normalizeEta(value: string | null) {
     .trim();
 }
 
+export function extractEtaDays(value: string | null) {
+  if (!value) return null;
+
+  const rangeMatch = value.match(/\b(\d+)\s*(?:to|-)\s*(\d+)\s+business day/i);
+  if (rangeMatch) {
+    return Number(rangeMatch[1]);
+  }
+
+  const singleMatch = value.match(/\b(\d+)\s+business day/i);
+  if (singleMatch) {
+    return Number(singleMatch[1]);
+  }
+
+  if (/\bnext week\b/i.test(value)) {
+    return 7;
+  }
+
+  return null;
+}
+
 function preferDetected<T extends Record<string, unknown>>(base: T, detected: Partial<T>) {
   return Object.fromEntries(
     Object.entries(base).map(([key, value]) => {

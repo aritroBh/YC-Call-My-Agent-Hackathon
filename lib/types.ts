@@ -69,6 +69,7 @@ export type CaseDetail = DashboardCase & {
     providerName: string;
     requestStatus: string;
     eta: string | null;
+    etaDays?: number | null;
     needsManualFollowup: boolean;
     notes: string | null;
     updatedAt: string;

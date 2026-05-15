@@ -21,6 +21,7 @@ type ReadinessResponse = {
   providers: Record<string, {
     configured: boolean;
     liveVerified: boolean;
+    status?: "LIVE" | "CONFIGURED" | "STUB" | "MOCK" | "MISSING" | "ERROR";
     inboundNumber?: string | null;
     webhookUrl?: string;
     fallback?: boolean;
@@ -286,13 +287,15 @@ export default function LiveTestPage() {
 
   const providerBadge = (name: string, p: Record<string, unknown> | undefined) => {
     if (!p) return <span className="text-xs text-[var(--text-faint)]">—</span>;
-    const configured = Boolean(p.configured);
-    const liveVerified = Boolean(p.liveVerified);
-    const fallback = Boolean(p.fallback);
-    if (liveVerified) return <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">{name} LIVE</span>;
-    if (configured) return <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">{name} CFG</span>;
-    if (fallback) return <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-xs font-medium text-violet-300">{name} FALLBACK</span>;
-    return <span className="rounded-full bg-gray-500/15 px-2.5 py-0.5 text-xs font-medium text-gray-400">{name} MISSING</span>;
+    const status = String(
+      p.status ??
+      (p.liveVerified ? "LIVE" : p.configured ? "CONFIGURED" : "MISSING")
+    ).toUpperCase();
+    if (status === "LIVE") return <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">{name} LIVE</span>;
+    if (status === "CONFIGURED") return <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">{name} CONFIGURED</span>;
+    if (status === "ERROR") return <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-medium text-red-300">{name} ERROR</span>;
+    if (status === "MOCK" || status === "STUB") return <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-xs font-medium text-violet-300">{name} {status}</span>;
+    return <span className="rounded-full bg-gray-500/15 px-2.5 py-0.5 text-xs font-medium text-gray-400">{name} {status}</span>;
   };
 
   return (

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDemoInsuranceTranscript, buildDemoIntakeTranscript } from "@/lib/demo-content";
-import { extractInsurance, extractIntake, extractRecords } from "@/lib/extraction";
+import { extractEtaDays, extractInsurance, extractIntake, extractRecords } from "@/lib/extraction";
+import { extractAgentMailMessageText } from "@/lib/agentmail";
 import {
   enforceSafeClientMessage,
   sanitizeCaseFactsForMemory,
@@ -16,6 +17,7 @@ import {
   normalizePaymentWebhookBody
 } from "@/lib/normalizers";
 import { highlightSnippet } from "@/lib/moss";
+import { buildCaseFactsMemoryContent } from "@/lib/supermemory";
 
 test("sanitize memory redacts direct identifiers", () => {
   const sanitized = sanitizeTextForMemory(
@@ -103,6 +105,13 @@ test("records extraction fallback finds eta", async () => {
   assert.equal(result.data.eta, "7 to 10 business days");
 });
 
+test("extractEtaDays normalizes business-day strings", () => {
+  assert.equal(extractEtaDays("7 to 10 business days"), 7);
+  assert.equal(extractEtaDays("10 business days"), 10);
+  assert.equal(extractEtaDays("next week"), 7);
+  assert.equal(extractEtaDays(null), null);
+});
+
 test("event bus stores and returns case history", () => {
   const event = publishCaseEvent("case-1", {
     type: "claim_opened",
@@ -163,4 +172,27 @@ test("provider contact email normalization is deterministic", () => {
     buildProviderContactEmail("Dr. James Ortega, MD"),
     "dr.james.ortega.md@records.example"
   );
+});
+
+test("extractAgentMailMessageText prefers extracted text", () => {
+  const text = extractAgentMailMessageText({
+    extracted_text: "ETA is 7 business days.",
+    text: "fallback"
+  });
+
+  assert.equal(text, "ETA is 7 business days.");
+});
+
+test("buildCaseFactsMemoryContent keeps case id and strips direct identifiers", () => {
+  const payload = buildCaseFactsMemoryContent("case-123", {
+    providerName: "UC Davis Medical Center",
+    phone: "(916) 555-0142",
+    email: "records@hospital.example",
+    eta: "7 business days"
+  });
+
+  assert.equal(payload.content.includes("caseId: case-123"), true);
+  assert.equal(payload.content.includes("(916) 555-0142"), false);
+  assert.equal(payload.content.includes("records@hospital.example"), false);
+  assert.equal(payload.content.includes("eta: 7 business days"), true);
 });

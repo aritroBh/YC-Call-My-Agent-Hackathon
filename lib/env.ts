@@ -46,6 +46,8 @@ const envSchema = z.object({
   AGENTPHONE_BASE_URL: z.string().url().optional(),
   AGENTMAIL_API_KEY: z.string().optional(),
   AGENTMAIL_BASE_URL: z.string().url().optional(),
+  AGENTMAIL_INBOX_ID: z.string().optional(),
+  AGENTMAIL_WEBHOOK_SECRET: z.string().optional(),
   MOSS_API_KEY: z.string().optional(),
   MOSS_BASE_URL: z.string().url().optional(),
   SUPERMEMORY_API_KEY: z.string().optional(),
@@ -62,6 +64,7 @@ const envSchema = z.object({
   DEEPGRAM_API_KEY: z.string().optional(),
   BROWSER_USE_API_KEY: z.string().optional(),
   BROWSER_USE_BASE_URL: z.string().optional(),
+  BROWSER_USE_PORTAL_URL: z.string().url().optional(),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_PRICE_ID: z.string().optional()
@@ -103,6 +106,8 @@ const parsed = envSchema.parse({
   AGENTPHONE_BASE_URL: process.env.AGENTPHONE_BASE_URL,
   AGENTMAIL_API_KEY: process.env.AGENTMAIL_API_KEY,
   AGENTMAIL_BASE_URL: process.env.AGENTMAIL_BASE_URL,
+  AGENTMAIL_INBOX_ID: process.env.AGENTMAIL_INBOX_ID,
+  AGENTMAIL_WEBHOOK_SECRET: process.env.AGENTMAIL_WEBHOOK_SECRET,
   MOSS_API_KEY: process.env.MOSS_API_KEY,
   MOSS_BASE_URL: process.env.MOSS_BASE_URL,
   SUPERMEMORY_API_KEY: process.env.SUPERMEMORY_API_KEY,
@@ -119,6 +124,7 @@ const parsed = envSchema.parse({
   DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
   BROWSER_USE_API_KEY: process.env.BROWSER_USE_API_KEY,
   BROWSER_USE_BASE_URL: process.env.BROWSER_USE_BASE_URL,
+  BROWSER_USE_PORTAL_URL: process.env.BROWSER_USE_PORTAL_URL,
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
   STRIPE_PRICE_ID: process.env.STRIPE_PRICE_ID
@@ -150,6 +156,12 @@ export function getMissingRequiredEnv() {
     if (!env.AGENTMAIL_API_KEY && !env.AGENTMAIL_ALLOW_MOCK) {
       missing.push("AGENTMAIL_API_KEY (or set AGENTMAIL_ALLOW_MOCK=true)");
     }
+    if (env.AGENTMAIL_API_KEY && !env.AGENTMAIL_INBOX_ID) {
+      missing.push("AGENTMAIL_INBOX_ID");
+    }
+    if (env.AGENTMAIL_API_KEY && !env.AGENTMAIL_WEBHOOK_SECRET) {
+      missing.push("AGENTMAIL_WEBHOOK_SECRET");
+    }
   }
 
   if (mode === "production") {
@@ -175,6 +187,17 @@ export type ProviderStatus = {
   mockFallback: boolean;
 };
 
+export type ProviderStatusValue =
+  | "LIVE"
+  | "CONFIGURED"
+  | "STUB"
+  | "MOCK"
+  | "MISSING"
+  | "ERROR"
+  | "SKIPPED"
+  | "DB_FALLBACK"
+  | "PLANNED";
+
 export type ReadinessProviderDetail = {
   configured: boolean;
   liveVerified: boolean;
@@ -184,6 +207,7 @@ export type ReadinessProviderDetail = {
 export type ReadinessProvider = {
   configured: boolean;
   liveVerified: boolean;
+  status: ProviderStatusValue;
   detail?: string;
   inboundNumber?: string | null;
   webhookUrl?: string;

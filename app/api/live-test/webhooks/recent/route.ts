@@ -28,9 +28,9 @@ export async function GET() {
   let rawWebhooks: Array<Record<string, unknown>> = [];
   try {
     const rows = await db.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `SELECT id, event_type, payload, created_at
+      `SELECT id, "provider", "eventType", "status", "caseId", "taskId", payload, "createdAt"
        FROM "WebhookEvent"
-       ORDER BY created_at DESC
+       ORDER BY "createdAt" DESC
        LIMIT 20`
     );
     rawWebhooks = rows;

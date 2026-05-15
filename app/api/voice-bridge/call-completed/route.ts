@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { verifySecret } from "@/lib/auth";
 import { env, getMode } from "@/lib/env";
 import { publishCaseEvent } from "@/lib/events";
+import { recordProviderEvent } from "@/lib/provider-status";
 import { storeCaseFactsMemory } from "@/lib/supermemory";
 import { indexTranscriptInMoss } from "@/lib/moss";
 import { updateCaseReviewReadiness } from "@/lib/workflows";
@@ -221,6 +222,21 @@ export async function POST(request: Request) {
     }
 
     await updateCaseReviewReadiness(payload.caseId);
+
+    await recordProviderEvent({
+      provider: "voice_bridge",
+      eventType: "call.completed",
+      status: "processed",
+      caseId: payload.caseId,
+      taskId: payload.taskId,
+      payload: {
+        callSid: payload.callSid,
+        provider: payload.provider,
+        claimNumber,
+        transcriptStored: true,
+        taskStatus
+      }
+    });
 
     return NextResponse.json({
       ok: true,

@@ -22,6 +22,7 @@ import {
   extractInsurance,
   extractIntake,
   extractRecords,
+  extractEtaDays,
   type InsuranceExtraction,
   type IntakeExtraction
 } from "@/lib/extraction";
@@ -434,6 +435,7 @@ async function completeRecordsTaskFromCall(
     : extraction.data.hipaaConfirmed || extraction.data.eta
       ? "REQUEST_CONFIRMED"
       : "MANUAL_FOLLOW_UP";
+  const etaDays = extractEtaDays(extraction.data.eta);
   const taskStatus =
     requestStatus === "MANUAL_FOLLOW_UP"
       ? AgentStatus.MANUAL_NEEDED
@@ -446,6 +448,7 @@ async function completeRecordsTaskFromCall(
         providerName,
         requestStatus,
         eta: extraction.data.eta,
+        etaDays,
         lastContactedAt: new Date(),
         receivedConfirmedAt: extraction.data.recordsReady ? new Date() : null,
         needsManualFollowup: taskStatus !== AgentStatus.COMPLETED,
@@ -497,7 +500,8 @@ async function completeRecordsTaskFromCall(
     payload: {
       providerName,
       requestStatus,
-      eta: extraction.data.eta
+      eta: extraction.data.eta,
+      etaDays
     }
   });
 
@@ -506,6 +510,7 @@ async function completeRecordsTaskFromCall(
     {
       providerName,
       eta: extraction.data.eta,
+      etaDays,
       recordsReady: extraction.data.recordsReady
     },
     attorney.demoMode
@@ -881,12 +886,40 @@ export async function runRecordsAgent(
       }
     });
 
-    await sendMessage({
+    const emailResult = await sendMessage({
       to: providerParty.email ?? buildProviderContactEmail(providerName),
       subject: `HIPAA authorization for ${caseRecord.clientName}`,
       body: `ClaimRunner sent HIPAA authorization for ${caseRecord.clientName}. Please confirm receipt and ETA for records release.`,
       channel: "EMAIL",
-      demoMode: attorney.demoMode
+      demoMode: attorney.demoMode,
+      headers: {
+        "x-claimrunner-case-id": caseId,
+        "x-claimrunner-task-id": task.id,
+        "x-claimrunner-medical-record-id": medicalRecord.id
+      }
+    });
+
+    await db.clientComm.create({
+      data: {
+        caseId,
+        channel: "EMAIL",
+        direction: "OUTBOUND",
+        subject: `HIPAA authorization for ${caseRecord.clientName}`,
+        body: `ClaimRunner sent HIPAA authorization for ${caseRecord.clientName}. Please confirm receipt and ETA for records release.`,
+        externalId: emailResult.externalId,
+        status: emailResult.status,
+        metadata: toJsonValue({
+          reason: "records_request",
+          providerName,
+          providerPartyId,
+          medicalRecordId: medicalRecord.id,
+          taskId: task.id,
+          agentmailMessageId: emailResult.messageId ?? null,
+          agentmailThreadId: emailResult.threadId ?? null,
+          agentmailInboxId: emailResult.inboxId ?? null,
+          provider: emailResult.provider
+        })
+      }
     });
 
     await db.medicalRecord.update({

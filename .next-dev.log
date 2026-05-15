@@ -12,3 +12,4 @@
  ✓ Ready in 1035ms
  ✓ Compiled /api/health in 215ms (60 modules)
  GET /api/health 200 in 320ms
+ ✓ Compiled in 26ms

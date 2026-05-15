@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import type { AttorneyContext } from "@/lib/auth";
 import { env } from "@/lib/env";
+import { recordProviderEvent } from "@/lib/provider-status";
 
 export type TranscriptSearchResult = {
   transcriptId: string;
@@ -53,6 +54,17 @@ export async function indexTranscriptInMoss(input: {
     throw new Error(`Moss HTTP ${response.status}`);
   }
 
+  await recordProviderEvent({
+    provider: "moss",
+    eventType: "transcript.indexed",
+    status: "processed",
+    caseId: input.caseId,
+    payload: {
+      transcriptId: input.transcriptId,
+      metadata: input.metadata ?? null
+    }
+  });
+
   return { status: "indexed" as const };
 }
 
@@ -79,7 +91,7 @@ export async function searchCaseTranscripts(
 
     if (response.ok) {
       const results = (await response.json()) as Array<Record<string, unknown>>;
-      return results.map((result) => {
+      const mapped = results.map((result) => {
         const snippet = String(result.snippet ?? "");
         return {
           transcriptId: String(result.transcriptId ?? result.id ?? ""),
@@ -93,6 +105,20 @@ export async function searchCaseTranscripts(
           score: Number(result.score ?? 1)
         };
       });
+
+      await recordProviderEvent({
+        provider: "moss",
+        eventType: "transcript.searched",
+        status: "processed",
+        caseId,
+        payload: {
+          query,
+          resultCount: mapped.length,
+          topSnippet: mapped[0]?.snippet.slice(0, 180) ?? null
+        }
+      });
+
+      return mapped;
     }
   }
 

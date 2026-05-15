@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { publishCaseEvent } from "@/lib/events";
+import { recordProviderEvent } from "@/lib/provider-status";
 import { storeCaseFactsMemory } from "@/lib/supermemory";
 import type { PaymentStatus, Prisma } from "@prisma/client";
 
@@ -25,6 +26,14 @@ export async function POST(request: Request) {
     const event = stripe.webhooks.constructEvent(body, signature, env.STRIPE_WEBHOOK_SECRET);
 
     if (event.type !== "checkout.session.completed") {
+      await recordProviderEvent({
+        provider: "stripe",
+        eventType: event.type,
+        status: "ignored",
+        payload: {
+          stripeEventId: event.id
+        }
+      });
       return NextResponse.json({ ok: true, received: event.type });
     }
 
@@ -90,6 +99,19 @@ export async function POST(request: Request) {
         demoMode: caseItem.demoMode,
       });
     }
+
+    await recordProviderEvent({
+      provider: "stripe",
+      eventType: "checkout.session.completed",
+      status: "processed",
+      caseId,
+      payload: {
+        stripeEventId: event.id,
+        sessionId: session.id,
+        paymentIntent: session.payment_intent ?? null,
+        paymentId: payment.id
+      }
+    });
 
     return NextResponse.json({
       ok: true,

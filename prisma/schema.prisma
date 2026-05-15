@@ -212,6 +212,7 @@ model MedicalRecord {
   providerName        String
   requestStatus       String
   eta                 String?
+  etaDays             Int?
   receivedConfirmedAt DateTime?
   hipaaSentAt         DateTime?
   lastContactedAt     DateTime?

@@ -190,6 +190,7 @@ export async function getCaseScoped(
       providerName: record.providerName,
       requestStatus: record.requestStatus,
       eta: record.eta,
+      etaDays: record.etaDays,
       needsManualFollowup: record.needsManualFollowup,
       notes: record.notes,
       updatedAt: record.updatedAt.toISOString(),

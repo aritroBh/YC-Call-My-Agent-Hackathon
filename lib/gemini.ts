@@ -119,8 +119,12 @@ export async function generateStructured<T>({
         body: JSON.stringify({
           generationConfig: {
             temperature: 0.2,
-            responseMimeType: "application/json",
-            responseSchema: jsonSchema
+            responseFormat: {
+              text: {
+                mimeType: "application/json",
+                schema: jsonSchema
+              }
+            }
           },
           systemInstruction: {
             parts: [{ text: [LEGAL_SAFETY_GUARDRAILS, systemPrompt].join("\n\n") }]

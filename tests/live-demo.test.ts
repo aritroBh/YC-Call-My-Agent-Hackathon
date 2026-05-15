@@ -177,6 +177,9 @@ test("readiness returns expected shape", async () => {
   assert.ok("moss" in status.providers);
   assert.ok("supermemory" in status.providers);
   assert.ok("payment" in status.providers);
+  assert.ok("status" in status.providers.database);
+  assert.ok("status" in status.providers.agentphone);
+  assert.ok("status" in status.providers.agentmail);
 });
 
 test("storeOrphanWebhookEvent handles gracefully when table missing", async () => {
