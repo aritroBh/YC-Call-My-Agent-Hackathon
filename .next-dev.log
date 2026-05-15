@@ -1,0 +1,14 @@
+
+> claimrunner@0.1.0 dev
+> next dev --port 3000
+
+  ▲ Next.js 14.2.35
+  - Local:        http://localhost:3000
+  - Environments: .env
+  - Experiments (use with caution):
+    · typedRoutes
+
+ ✓ Starting...
+ ✓ Ready in 1035ms
+ ✓ Compiled /api/health in 215ms (60 modules)
+ GET /api/health 200 in 320ms

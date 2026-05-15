@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CaseStatus {
+  INTAKE_PENDING
+  INTAKE_COMPLETE
+  INTAKE_REVIEW_NEEDED
+  RETAINER_SENT
+  RETAINER_SIGNED
+  AGENTS_DISPATCHED
+  RECORDS_PENDING
+  REVIEW_READY
+  DEMAND_SENT
+  SETTLED
+}
+
+enum AgentStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  RETRY_PENDING
+  MANUAL_NEEDED
+}
+
+enum AgentType {
+  INSURANCE_CARRIER
+  MEDICAL_RECORDS
+  POLICE_REPORT
+  CLIENT_COMMS
+  BROWSER_FORM
+  LIEN_CHECK
+}
+
+model Attorney {
+  id        String    @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String    @unique
+  demoMode  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  cases     Case[]
+  payments  Payment[]
+
+  @@index([tenantId])
+}
+
+model Case {
+  id                   String           @id @default(cuid())
+  tenantId             String
+  attorneyId           String
+  status               CaseStatus       @default(INTAKE_PENDING)
+  demoMode             Boolean          @default(false)
+  clientName           String
+  phone                String?
+  email                String?
+  accidentDate         DateTime?
+  accidentLocation     String?
+  injuryDescription    String?
+  treatingProviders    Json?
+  insuranceCarrier     String?
+  policyNumber         String?
+  opposingParty        String?
+  policeReportNumber   String?
+  factsSummary         Json?
+  notes                String?
+  retainerSignedAt     DateTime?
+  paymentConfirmedAt   DateTime?
+  reviewApprovedAt     DateTime?
+  lastEventAt          DateTime         @default(now())
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  attorney             Attorney         @relation(fields: [attorneyId], references: [id], onDelete: Cascade)
+  parties              CaseParty[]
+  tasks                AgentTask[]
+  insuranceClaim       InsuranceClaim?
+  medicalRecords       MedicalRecord[]
+  transcripts          CallTranscript[]
+  documents            CaseDocument[]
+  payments             Payment[]
+  comms                ClientComm[]
+
+  @@index([tenantId, attorneyId])
+  @@index([status])
+}
+
+model CaseParty {
+  id        String   @id @default(cuid())
+  caseId     String
+  role      String
+  name      String
+  phone     String?
+  email     String?
+  details   Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  case      Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+}
+
+model AgentTask {
+  id             String      @id @default(cuid())
+  caseId         String
+  type           AgentType
+  title          String
+  status         AgentStatus @default(PENDING)
+  retryCount     Int         @default(0)
+  requiresReview Boolean     @default(false)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  lastError      String?
+  extractedFacts Json?
+  meta           Json?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  case           Case        @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  transcripts    CallTranscript[]
+
+  @@index([caseId, status])
+  @@index([type])
+}
+
+model InsuranceClaim {
+  id                String   @id @default(cuid())
+  caseId            String   @unique
+  carrier           String?
+  policyNumber      String?
+  claimNumber       String?
+  adjusterName      String?
+  adjusterPhone     String?
+  adjusterEmail     String?
+  coverageConfirmed Boolean?
+  claimOpened       Boolean?
+  statusNote        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  case              Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+}
+
+model MedicalRecord {
+  id                  String   @id @default(cuid())
+  caseId              String
+  providerName        String
+  requestStatus       String
+  eta                 String?
+  receivedConfirmedAt DateTime?
+  lastContactedAt     DateTime?
+  needsManualFollowup Boolean  @default(false)
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  case                Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+}
+
+model CallTranscript {
+  id              String    @id @default(cuid())
+  caseId          String
+  taskId          String?
+  externalCallId  String?
+  direction       String
+  participant     String
+  durationSeconds Int       @default(0)
+  transcript      String
+  summary         String?
+  extractedData   Json?
+  createdAt       DateTime  @default(now())
+  case            Case      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  task            AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([caseId, createdAt])
+}
+
+model CaseDocument {
+  id                     String   @id @default(cuid())
+  caseId                 String
+  type                   String
+  name                   String
+  status                 String
+  requiresAttorneyApproval Boolean @default(true)
+  approvedAt             DateTime?
+  generatedAt            DateTime?
+  contentPreview         String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  case                   Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  caseId       String
+  attorneyId  String
+  providerRef String?
+  amountCents Int
+  currency    String   @default("USD")
+  status      String
+  confirmedAt DateTime?
+  rawPayload  Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  case        Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  attorney    Attorney @relation(fields: [attorneyId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, status])
+}
+
+model ClientComm {
+  id         String   @id @default(cuid())
+  caseId      String
+  channel    String
+  direction  String
+  subject    String?
+  body       String
+  externalId String?
+  status     String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  case       Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, channel])
+}
