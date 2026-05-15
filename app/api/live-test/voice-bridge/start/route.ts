@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAttorneyContext } from "@/lib/auth";
 import { env, getMode } from "@/lib/env";
 import { startInsuranceCarrierCall } from "@/lib/voice-bridge";
+import { buildVoiceBridgeTaskMetadata } from "@/lib/voice-bridge-context";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +36,11 @@ export async function POST(request: Request) {
       );
     }
 
-    let caseRecord = await db.case.findFirst({
+    const caseRecord = await db.case.findFirst({
       where: { tenantId: attorney.tenantId, attorneyId: attorney.attorneyId },
+      include: {
+        attorney: true,
+      },
       orderBy: { createdAt: "desc" },
     });
 
@@ -66,19 +70,10 @@ export async function POST(request: Request) {
       });
     }
 
-    await db.agentTask.update({
-      where: { id: task.id },
-      data: { status: "RUNNING", startedAt: new Date() },
-    });
-
-    const result = await startInsuranceCarrierCall({
-      caseId: caseRecord.id,
-      taskId: task.id,
-      agentType: "INSURANCE_CARRIER",
-      to: phone,
+    const callContext = {
       clientName: caseRecord.clientName,
       firmName: "ClaimRunner Law Firm",
-      attorneyName: caseRecord.attorneyId,
+      attorneyName: caseRecord.attorney.name,
       accidentDate: caseRecord.accidentDate
         ? new Date(caseRecord.accidentDate).toLocaleDateString("en-US", {
             year: "numeric",
@@ -89,6 +84,26 @@ export async function POST(request: Request) {
       insuranceCarrier: caseRecord.insuranceCarrier ?? "Unknown",
       policyNumber: caseRecord.policyNumber ?? "Unknown",
       opposingParty: caseRecord.opposingParty ?? "Unknown",
+    };
+
+    await db.agentTask.update({
+      where: { id: task.id },
+      data: {
+        status: "RUNNING",
+        startedAt: new Date(),
+        metadata: buildVoiceBridgeTaskMetadata(task.metadata, {
+          to: phone,
+          callContext,
+        }),
+      },
+    });
+
+    const result = await startInsuranceCarrierCall({
+      caseId: caseRecord.id,
+      taskId: task.id,
+      agentType: "INSURANCE_CARRIER",
+      to: phone,
+      ...callContext,
     });
 
     await db.agentTask.update({

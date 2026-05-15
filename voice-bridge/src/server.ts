@@ -7,6 +7,61 @@ import { OutboundAgent } from "./deepgram-agent";
 import type { CallContext } from "./prompts";
 import { setCallContext, getCallContext } from "./context-store";
 
+interface ClaimRunnerContextPayload {
+  ok: boolean;
+  caseId: string;
+  taskId: string;
+  agentType: string;
+  to?: string | null;
+  callContext: CallContext;
+}
+
+function allowLocalDevContextFallback() {
+  return process.env.NODE_ENV !== "production" && !isLiveDemoMode();
+}
+
+async function fetchClaimRunnerContext(taskId: string) {
+  const env = getEnv();
+  const baseUrl = env.CLAIMRUNNER_API_URL.replace(/\/+$/, "");
+  const response = await fetch(
+    `${baseUrl}/api/voice-bridge/context?taskId=${encodeURIComponent(taskId)}`,
+    {
+      headers: {
+        "x-voice-bridge-secret": env.CLAIMRUNNER_VOICE_BRIDGE_SECRET,
+      },
+    }
+  );
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(`ClaimRunner context HTTP ${response.status}`);
+  }
+
+  const payload = (await response.json()) as ClaimRunnerContextPayload;
+  if (!payload.ok) {
+    throw new Error("ClaimRunner context returned ok=false");
+  }
+
+  return {
+    caseId: payload.caseId,
+    taskId: payload.taskId,
+    agentType: payload.agentType,
+    to: payload.to ?? "",
+    callContext: {
+      clientName: payload.callContext?.clientName ?? "",
+      firmName: payload.callContext?.firmName ?? "",
+      attorneyName: payload.callContext?.attorneyName ?? "",
+      accidentDate: payload.callContext?.accidentDate ?? "",
+      insuranceCarrier: payload.callContext?.insuranceCarrier ?? "",
+      policyNumber: payload.callContext?.policyNumber ?? "",
+      opposingParty: payload.callContext?.opposingParty ?? "",
+    },
+  };
+}
+
 const app = express();
 
 app.use(express.json());
@@ -118,7 +173,7 @@ app.post("/calls/start", async (req: Request, res: Response) => {
   }
 });
 
-app.post("/outbound-twiml", (req: Request, res: Response) => {
+app.post("/outbound-twiml", async (req: Request, res: Response) => {
   const { caseId, taskId, agentType } = req.query;
 
   if (isLiveDemoMode()) {
@@ -141,18 +196,55 @@ app.post("/outbound-twiml", (req: Request, res: Response) => {
     }
   }
 
-  const wsUrl = `${req.protocol === "https" ? "wss" : "ws"}://${req.get("host")}/stream`;
+  if (!taskId || typeof taskId !== "string") {
+    logger.error("Missing taskId on /outbound-twiml");
+    res.status(400).send("Missing taskId");
+    return;
+  }
 
-  const storedCtx = taskId ? getCallContext(taskId as string) : null;
-  const cc = storedCtx?.callContext;
+  const wsUrl = `${req.protocol === "https" ? "wss" : "ws"}://${req.get("host")}/stream`;
+  let resolvedCtx: Awaited<ReturnType<typeof fetchClaimRunnerContext>> = null;
+
+  try {
+    resolvedCtx = await fetchClaimRunnerContext(taskId);
+  } catch (err) {
+    logger.error("Failed to fetch ClaimRunner context", {
+      taskId,
+      error: String(err),
+    });
+  }
+
+  if (!resolvedCtx && allowLocalDevContextFallback()) {
+    resolvedCtx = getCallContext(taskId) ?? null;
+    if (resolvedCtx) {
+      logger.warn("Falling back to in-memory call context", {
+        taskId,
+      });
+    }
+  }
+
+  if (!resolvedCtx) {
+    logger.error("Call context unavailable for TwiML generation", {
+      taskId,
+      caseId,
+      agentType,
+    });
+    res.status(502).send("Call context unavailable");
+    return;
+  }
+
+  const cc = resolvedCtx.callContext;
+  const resolvedCaseId = resolvedCtx.caseId || String(caseId || "");
+  const resolvedTaskId = resolvedCtx.taskId || taskId;
+  const resolvedAgentType = resolvedCtx.agentType || String(agentType || "");
 
   const twiml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect>
     <Stream url="${wsUrl}">
-      <Parameter name="caseId" value="${caseId || ""}"/>
-      <Parameter name="taskId" value="${taskId || ""}"/>
-      <Parameter name="agentType" value="${agentType || ""}"/>
+      <Parameter name="caseId" value="${resolvedCaseId}"/>
+      <Parameter name="taskId" value="${resolvedTaskId}"/>
+      <Parameter name="agentType" value="${resolvedAgentType}"/>
       <Parameter name="clientName" value="${cc?.clientName || ""}"/>
       <Parameter name="firmName" value="${cc?.firmName || ""}"/>
       <Parameter name="attorneyName" value="${cc?.attorneyName || ""}"/>
