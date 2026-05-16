@@ -60,7 +60,7 @@ export function normalizeCallWebhookBody(input: unknown) {
 
   return {
     caseId: asString(body.caseId) ?? asString(body.case_id) ?? asString(metadata.caseId),
-    taskId: asString(body.taskId) ?? asString(body.task_id) ?? asString(metadata.taskId),
+    taskId: asString(body.taskId) ?? asString(body.task_id) ?? asString(metadata.taskId) ?? asString(metadata.task_id),
     callId:
       asString(body.callId) ??
       asString(body.call_id) ??

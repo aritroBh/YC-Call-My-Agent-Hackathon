@@ -38,7 +38,12 @@ export type OutboundCallRequest = {
   demoMode?: boolean;
   taskId?: string;
   providerName?: string | null;
+  providerPhone?: string | null;
   purpose: "insurance_claim" | "records_request";
+  clientName?: string | null;
+  insuranceCarrier?: string | null;
+  policyNumber?: string | null;
+  accidentDate?: string | null;
 };
 
 export type OutboundCallResult = {
@@ -122,7 +127,13 @@ export async function initiateOutboundCall(input: {
   taskId?: string;
   agentType?: string;
   providerId?: string;
+  providerName?: string;
+  providerPhone?: string;
   purpose?: string;
+  clientName?: string;
+  insuranceCarrier?: string;
+  policyNumber?: string;
+  accidentDate?: string;
 }): Promise<OutboundCallResult> {
   const mode = getMode();
   if (mode === "demo" || !env.AGENTPHONE_API_KEY || !env.AGENTPHONE_BASE_URL) {
@@ -153,8 +164,8 @@ export async function initiateOutboundCall(input: {
     body: JSON.stringify({
       to: input.to,
       system_prompt: input.agentType === "INSURANCE_CARRIER"
-        ? "You are calling an insurance carrier to open a claim. Ask for the claim number, adjuster name, and confirm coverage. Be professional and concise."
-        : "You are calling a medical records department to request patient records. Confirm HIPAA authorization receipt and ask for estimated turnaround time.",
+        ? `You are a paralegal calling ${input.insuranceCarrier ?? "an insurance carrier"} on behalf of the law firm representing ${input.clientName ?? "a client"}. The client's policy number is ${input.policyNumber ?? "unknown"}. The accident occurred on ${input.accidentDate ?? "an unknown date"}. Your goal: open a claim, get the claim number, get the adjuster's name and direct phone number, confirm coverage was active on the accident date. Be professional and concise. Do not discuss liability, fault, or legal strategy.`
+        : `You are a paralegal calling a medical records department on behalf of a law firm representing ${input.providerName ?? "a patient"}. You have sent a HIPAA authorization. Your goal: confirm they received the HIPAA authorization, get a records release ETA in business days. Be professional and concise.`,
       webhook_url: `${webhookBase}/api/calls/webhook`,
       metadata: {
         caseId: input.caseId,
@@ -279,7 +290,13 @@ export async function placeOutboundCall(
     taskId: request.taskId,
     agentType: request.purpose === "insurance_claim" ? "INSURANCE_CARRIER" : "MEDICAL_RECORDS",
     providerId: request.providerName ?? undefined,
-    purpose: request.purpose
+    providerName: request.providerName ?? undefined,
+    providerPhone: request.providerPhone ?? undefined,
+    purpose: request.purpose,
+    clientName: request.clientName ?? undefined,
+    insuranceCarrier: request.insuranceCarrier ?? undefined,
+    policyNumber: request.policyNumber ?? undefined,
+    accidentDate: request.accidentDate ?? undefined
   });
 
   return result;

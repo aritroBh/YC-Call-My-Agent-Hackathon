@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mock Carrier Portal</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.card { background: #1e293b; border: 1px solid #334155; border-radius: 1.5rem; padding: 2rem; width: 100%; max-width: 28rem; box-shadow: 0 25px 50px -12px rgba(0,0,0,.5); }
+h1 { font-size: 1.5rem; font-weight: 600; margin-bottom: .25rem; }
+.sub { font-size: .75rem; color: #6ee7b7; text-transform: uppercase; letter-spacing: .15em; margin-bottom: .5rem; }
+.desc { font-size: .875rem; color: #94a3b8; margin-bottom: 1.5rem; line-height: 1.5; }
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: .375rem; font-size: .875rem; color: #cbd5e1; }
+input, textarea { background: #0f172a; border: 1px solid #334155; border-radius: .75rem; padding: .75rem 1rem; font-size: .875rem; color: #e2e8f0; outline: none; }
+input:focus, textarea:focus { border-color: #6ee7b7; }
+textarea { min-height: 6rem; resize: vertical; }
+button { background: #6ee7b7; color: #0f172a; font-weight: 600; font-size: .875rem; border: none; border-radius: 9999px; padding: .75rem 1.25rem; cursor: pointer; transition: opacity .15s; width: fit-content; }
+button:hover { opacity: .85; }
+.confirmation { background: rgba(110,231,183,.1); border: 1px solid rgba(110,231,183,.3); border-radius: 1rem; padding: 1.25rem; margin-bottom: 1.5rem; }
+.confirmation p:first-child { font-weight: 500; color: #6ee7b7; }
+.confirmation p:last-child { font-size: .875rem; color: #a7f3d0; margin-top: .375rem; }
+</style>
+</head>
+<body>
+<div class="card">
+<p class="sub">Mock Portal</p>
+<h1>Carrier Claim Intake</h1>
+<p class="desc">Safe sponsor-verification surface. No real carrier traffic.</p>
+<div id="confirmation" class="confirmation" style="display:none">
+<p>Mock carrier portal submission received.</p>
+<p id="confirm-detail"></p>
+</div>
+<form id="portal-form">
+<input type="hidden" name="submitted" value="1">
+<label>Carrier <input name="carrier" placeholder="State Farm" required></label>
+<label>Client Name <input name="clientName" placeholder="Maria Rodriguez" required></label>
+<label>Claim Number <input name="claimNumber" placeholder="CLM-48291" required></label>
+<label>Notes <textarea name="notes" placeholder="Optional notes"></textarea></label>
+<button type="submit">Submit Mock Claim</button>
+</form>
+</div>
+<script>
+document.getElementById('portal-form').onsubmit = function(e) {
+e.preventDefault();
+var data = new FormData(this);
+var detail = '';
+for (var pair of data.entries()) {
+if (pair[1]) detail += pair[0] + ': ' + pair[1] + ' | ';
+}
+document.getElementById('confirm-detail').textContent = detail.slice(0, -3);
+document.getElementById('confirmation').style.display = 'block';
+this.style.display = 'none';
+};
+</script>
+</body>
+</html>

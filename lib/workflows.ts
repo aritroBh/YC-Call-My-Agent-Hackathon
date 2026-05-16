@@ -793,7 +793,13 @@ export async function runInsuranceAgent(
     caseId,
     taskId: task.id,
     purpose: "insurance_claim",
-    demoMode: attorney.demoMode
+    demoMode: attorney.demoMode,
+    clientName: caseRecord.clientName,
+    insuranceCarrier: caseRecord.insuranceCarrier ?? undefined,
+    policyNumber: caseRecord.policyNumber ?? undefined,
+    accidentDate: caseRecord.accidentDate
+      ? new Date(caseRecord.accidentDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })
+      : undefined,
   });
 
   await db.agentTask.update({
@@ -944,8 +950,10 @@ export async function runRecordsAgent(
       caseId,
       taskId: task.id,
       providerName,
+      providerPhone: providerParty.phone ?? undefined,
       purpose: "records_request",
-      demoMode: attorney.demoMode
+      demoMode: attorney.demoMode,
+      clientName: caseRecord.clientName
     });
 
     await db.agentTask.update({

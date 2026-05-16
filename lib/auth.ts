@@ -144,6 +144,16 @@ export function verifySecret(
   });
 }
 
+export async function getWebhookAttorneyContext(): Promise<AttorneyContext> {
+  const mode = getMode();
+  if (mode === "demo") {
+    const attorney = await getOrCreateDemoAttorney();
+    return { attorneyId: attorney.id, tenantId: attorney.tenantId, attorneyEmail: attorney.email, demoMode: true };
+  }
+  const attorney = await getOrCreateHackathonAttorney();
+  return { attorneyId: attorney.id, tenantId: attorney.tenantId, attorneyEmail: attorney.email, demoMode: attorney.demoMode };
+}
+
 export function verifyAgentPhoneSecret(request: Request) {
   if (env.DEMO_MODE) {
     return true;

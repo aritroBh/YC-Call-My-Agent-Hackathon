@@ -1,8 +1,10 @@
 import { AgentStatus, AgentType, CallDirection, CaseStatus, DocumentStatus, DocumentType, PartyType, PaymentStatus, PaymentType, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { clearCaseEventHistory, publishCaseEvent } from "@/lib/events";
-import { env } from "@/lib/env";
-import { getOrCreateDemoAttorney } from "@/lib/auth";
+import { storeCaseFactsMemory } from "@/lib/supermemory";
+import { indexTranscriptInMoss } from "@/lib/moss";
+import { env, getMode } from "@/lib/env";
+import { getOrCreateDemoAttorney, getOrCreateHackathonAttorney } from "@/lib/auth";
 import { buildDemoIntakeTranscript, buildDemoInsuranceTranscript, buildDemoMercyTranscript, buildDemoOrtegaTranscript, buildDemoUcDavisTranscript, demoClaim, demoClient, demoProviders } from "@/lib/demo-content";
 import {
   autoSignRetainerAndDispatch,
@@ -131,7 +133,8 @@ export async function seedDemoCase() {
 
 export async function runFullDemoFlow() {
   await resetDemoData();
-  const attorney = await getOrCreateDemoAttorney();
+  const isLive = getMode() === "live_demo";
+  const attorney = isLive ? await getOrCreateHackathonAttorney() : await getOrCreateDemoAttorney();
   const ac = toAttorneyContext(attorney);
 
   // 1. Create case
@@ -213,7 +216,7 @@ export async function runFullDemoFlow() {
   }
 
   // Intake transcript
-  await db.callTranscript.create({
+  const intakeTranscriptRecord = await db.callTranscript.create({
     data: {
       caseId: caseRecord.id,
       callId: "demo-intake-call",
@@ -225,6 +228,10 @@ export async function runFullDemoFlow() {
       extractedData: toJsonValue(demoClient)
     }
   });
+  if (!ac.demoMode) {
+    await storeCaseFactsMemory(caseRecord.id, { clientName: demoClient.clientName, insuranceCarrier: demoClient.insuranceCarrier, policyNumber: demoClient.policyNumber, accidentDate: "2026-04-03" }, false);
+    await indexTranscriptInMoss({ caseId: caseRecord.id, transcriptId: intakeTranscriptRecord.id, transcript: buildDemoIntakeTranscript(), metadata: { agentType: "INTAKE" } });
+  }
 
   // 2. Emit case_created
   publishCaseEvent(caseRecord.id, {
@@ -421,7 +428,7 @@ export async function runFullDemoFlow() {
 
   // 9. Insurance COMPLETED
   const insuranceTranscript = buildDemoInsuranceTranscript();
-  await db.callTranscript.create({
+  const insuranceTranscriptRecord = await db.callTranscript.create({
     data: {
       caseId: caseRecord.id,
       taskId: insuranceTask.id,
@@ -435,6 +442,10 @@ export async function runFullDemoFlow() {
       extractedData: toJsonValue(demoClaim)
     }
   });
+  if (!ac.demoMode) {
+    await storeCaseFactsMemory(caseRecord.id, { claimNumber: demoClaim.claimNumber, adjusterName: demoClaim.adjusterName, adjusterPhone: demoClaim.adjusterPhone, coverageConfirmed: demoClaim.coverageConfirmed }, false);
+    await indexTranscriptInMoss({ caseId: caseRecord.id, transcriptId: insuranceTranscriptRecord.id, transcript: insuranceTranscript, metadata: { agentType: AgentType.INSURANCE_CARRIER, taskId: insuranceTask.id } });
+  }
 
   await db.insuranceClaim.create({
     data: {
@@ -486,7 +497,7 @@ export async function runFullDemoFlow() {
     });
   }
 
-  await db.callTranscript.create({
+  const ucDavisTranscriptRecord = await db.callTranscript.create({
     data: {
       caseId: caseRecord.id,
       taskId: recordsTask1.id,
@@ -500,6 +511,10 @@ export async function runFullDemoFlow() {
       extractedData: toJsonValue({ providerName: "UC Davis Medical Center", hipaaConfirmed: true, eta: "7 business days", recordsReady: false })
     }
   });
+  if (!ac.demoMode) {
+    await storeCaseFactsMemory(caseRecord.id, { providerName: "UC Davis Medical Center", eta: "7 business days", hipaaConfirmed: true }, false);
+    await indexTranscriptInMoss({ caseId: caseRecord.id, transcriptId: ucDavisTranscriptRecord.id, transcript: buildDemoUcDavisTranscript(), metadata: { agentType: AgentType.MEDICAL_RECORDS, providerName: "UC Davis Medical Center" } });
+  }
 
   await db.agentTask.update({
     where: { id: recordsTask1.id },
@@ -529,7 +544,7 @@ export async function runFullDemoFlow() {
     });
   }
 
-  await db.callTranscript.create({
+  const mercyTranscriptRecord = await db.callTranscript.create({
     data: {
       caseId: caseRecord.id,
       taskId: recordsTask2.id,
@@ -543,6 +558,10 @@ export async function runFullDemoFlow() {
       extractedData: toJsonValue({ providerName: "Mercy General Hospital", hipaaConfirmed: true, eta: "10 business days", recordsReady: false })
     }
   });
+  if (!ac.demoMode) {
+    await storeCaseFactsMemory(caseRecord.id, { providerName: "Mercy General Hospital", eta: "10 business days", hipaaConfirmed: true }, false);
+    await indexTranscriptInMoss({ caseId: caseRecord.id, transcriptId: mercyTranscriptRecord.id, transcript: buildDemoMercyTranscript(), metadata: { agentType: AgentType.MEDICAL_RECORDS, providerName: "Mercy General Hospital" } });
+  }
 
   await db.agentTask.update({
     where: { id: recordsTask2.id },
@@ -573,7 +592,7 @@ export async function runFullDemoFlow() {
     });
   }
 
-  await db.callTranscript.create({
+  const ortegaTranscriptRecord = await db.callTranscript.create({
     data: {
       caseId: caseRecord.id,
       taskId: recordsTask3.id,
@@ -587,6 +606,10 @@ export async function runFullDemoFlow() {
       extractedData: toJsonValue({ providerName: "Dr. James Ortega, MD", hipaaConfirmed: false, eta: null, recordsReady: false, callSuccessful: false })
     }
   });
+  if (!ac.demoMode) {
+    await storeCaseFactsMemory(caseRecord.id, { providerName: "Dr. James Ortega, MD", needsManualFollowup: true }, false);
+    await indexTranscriptInMoss({ caseId: caseRecord.id, transcriptId: ortegaTranscriptRecord.id, transcript: buildDemoOrtegaTranscript(), metadata: { agentType: AgentType.MEDICAL_RECORDS, providerName: "Dr. James Ortega, MD" } });
+  }
 
   await db.agentTask.update({
     where: { id: recordsTask3.id },
