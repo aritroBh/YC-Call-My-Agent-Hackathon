@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import type { DashboardCase, ReadinessResponse } from "@/lib/types";
 import { formatDate } from "@/lib/ui";
 import { StatusBadge } from "@/components/StatusBadge";
+import { getAuthHeaders } from "@/lib/utils";
 
 type DemoResponse = {
   ok: boolean;
@@ -41,7 +42,7 @@ export function DemoCallPanel({
 
   async function refreshCases() {
     try {
-      const response = await fetch("/api/cases", { cache: "no-store" });
+      const response = await fetch("/api/cases", { cache: "no-store", headers: getAuthHeaders() });
       if (!response.ok) {
         return;
       }
@@ -67,7 +68,7 @@ export function DemoCallPanel({
     setError(null);
     try {
       const path = action === "simulate-intake" ? "/api/demo/simulate-intake" : "/api/demo/run-full-flow";
-      const response = await fetch(path, { method: "POST" });
+      const response = await fetch(path, { method: "POST", headers: getAuthHeaders() });
       const payload = (await response.json()) as DemoResponse;
       if (!response.ok || !payload.ok) {
         setError(payload.error ?? `Request failed (HTTP ${response.status})`);

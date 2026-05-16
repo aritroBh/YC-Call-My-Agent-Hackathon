@@ -35,6 +35,7 @@ const envSchema = z.object({
   ATTORNEY_EMAIL: z.string().email().default("ops@claimrunner.ai"),
   ATTORNEY_NAME: z.string().default("ClaimRunner Ops"),
   ATTORNEY_SECRET_KEY: z.string().optional(),
+  NEXT_PUBLIC_ATTORNEY_SECRET_KEY: z.string().optional(),
   AGENTPHONE_SECRET: z.string().optional(),
   AGENTPHONE_WEBHOOK_SECRET: z.string().optional(),
   AGENTPHONE_INBOUND_NUMBER: z.string().optional(),
@@ -89,7 +90,8 @@ const parsed = envSchema.parse({
   ATTORNEY_ID: process.env.ATTORNEY_ID,
   ATTORNEY_EMAIL: process.env.ATTORNEY_EMAIL,
   ATTORNEY_NAME: process.env.ATTORNEY_NAME,
-  ATTORNEY_SECRET_KEY: process.env.ATTORNEY_SECRET_KEY ?? process.env.INTERNAL_API_SECRET,
+  ATTORNEY_SECRET_KEY: process.env.ATTORNEY_SECRET_KEY ?? process.env.INTERNAL_API_SECRET ?? process.env.NEXT_PUBLIC_ATTORNEY_SECRET_KEY,
+  NEXT_PUBLIC_ATTORNEY_SECRET_KEY: process.env.NEXT_PUBLIC_ATTORNEY_SECRET_KEY,
   AGENTPHONE_SECRET:
     process.env.AGENTPHONE_SECRET ??
     process.env.CALLS_WEBHOOK_SECRET ??

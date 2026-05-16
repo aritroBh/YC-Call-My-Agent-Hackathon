@@ -12,7 +12,7 @@ import { AttorneyGate } from "@/components/AttorneyGate";
 import { FactsPanel } from "@/components/FactsPanel";
 import { Timeline } from "@/components/Timeline";
 import { TranscriptViewer } from "@/components/TranscriptViewer";
-import { cn } from "@/lib/utils";
+import { cn, getAuthHeaders } from "@/lib/utils";
 
 type CasePayload = {
   case: CaseDetailType;
@@ -53,7 +53,7 @@ export function CaseDetail({ initialCase }: { initialCase: CaseDetailType }) {
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
 
   const refreshCase = useCallback(async () => {
-    const response = await fetch(`/api/cases/${initialCase.id}`, { cache: "no-store" });
+    const response = await fetch(`/api/cases/${initialCase.id}`, { cache: "no-store", headers: getAuthHeaders() });
     if (!response.ok) {
       return;
     }
@@ -101,7 +101,7 @@ export function CaseDetail({ initialCase }: { initialCase: CaseDetailType }) {
     try {
       const response = await fetch(path, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ caseId: caseItem.id, reason: "manual_retry" })
       });
       if (response.ok) {
@@ -117,7 +117,7 @@ export function CaseDetail({ initialCase }: { initialCase: CaseDetailType }) {
     try {
       const response = await fetch("/api/agents/comms", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ caseId: caseItem.id, reason: "manual_update" })
       });
       if (response.ok) {

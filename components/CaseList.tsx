@@ -8,7 +8,7 @@ import { motion } from "framer-motion";
 import type { DashboardCase, DashboardStats } from "@/lib/types";
 import { formatShortDateTime } from "@/lib/ui";
 import { StatusBadge } from "@/components/StatusBadge";
-import { cn } from "@/lib/utils";
+import { cn, getAuthHeaders } from "@/lib/utils";
 
 type CasesPayload = {
   cases: DashboardCase[];
@@ -82,7 +82,7 @@ export function CaseList({
   async function createNewCase() {
     setCreating(true);
     try {
-      const response = await fetch("/api/demo/simulate-intake", { method: "POST" });
+      const response = await fetch("/api/demo/simulate-intake", { method: "POST", headers: getAuthHeaders() });
       if (!response.ok) {
         return;
       }
