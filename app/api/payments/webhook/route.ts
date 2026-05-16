@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAttorneyContext, verifyPaymentWebhookSecret } from "@/lib/auth";
+import { getWebhookAttorneyContext, verifyPaymentWebhookSecret } from "@/lib/auth";
 import { normalizePaymentWebhookBody } from "@/lib/normalizers";
 import { dispatchAgents } from "@/lib/workflows";
 import { markPaymentPaidByProviderId, notifySpongeIfConfigured } from "@/lib/payments";
@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Webhook auth failed." }, { status: 401 });
   }
 
-  const attorney = await requireAttorneyContext(request);
+  const attorney = await getWebhookAttorneyContext();
   const body = normalizePaymentWebhookBody(await request.json());
 
   if (!body.paymentProviderId) {

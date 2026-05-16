@@ -9,15 +9,6 @@ export type BrowserUsePortalTask = {
   purpose: "claim_form";
 };
 
-type BrowserUseArtifact = {
-  sessionId: string;
-  liveUrl: string | null;
-  screenshotUrl: string | null;
-  recordingUrl: string | null;
-  output: Record<string, unknown> | null;
-  finalStatus: string;
-};
-
 const browserUseConfigured = Boolean(env.BROWSER_USE_API_KEY);
 
 function getBrowserUseBaseUrl() {
@@ -28,7 +19,7 @@ function isLocalHost(hostname: string) {
   return ["localhost", "127.0.0.1", "::1"].includes(hostname.toLowerCase());
 }
 
-async function getSession(sessionId: string) {
+export async function getSession(sessionId: string) {
   const response = await fetch(`${getBrowserUseBaseUrl()}/sessions/${sessionId}`, {
     headers: {
       "x-browser-use-api-key": env.BROWSER_USE_API_KEY!
@@ -114,46 +105,11 @@ export async function queueBrowserUseTask(task: BrowserUsePortalTask) {
     };
   }
 
-  const maxPolls = 90;
-  let pollCount = 0;
-  let session = created;
-
-  while (pollCount < maxPolls) {
-    pollCount += 1;
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    session = await getSession(sessionId);
-
-    const status = String(session.status ?? "");
-    if (["finished", "completed", "stopped", "failed", "error", "timed_out", "cancelled"].includes(status)) {
-      break;
-    }
-  }
-
-  const finalStatus = String(session.status ?? "unknown");
-  const successful = session.success === true || session.isTaskSuccessful === true || finalStatus === "completed";
-  if (!successful) {
-    return {
-      status: "error",
-      source: "browseruse",
-      error: `Browser Use task finished with status=${finalStatus}`
-    };
-  }
-
-  const artifact: BrowserUseArtifact = {
-    sessionId,
-    liveUrl: typeof session.liveUrl === "string" ? session.liveUrl : null,
-    screenshotUrl: typeof session.screenshotUrl === "string" ? session.screenshotUrl : null,
-    recordingUrl: typeof session.recordingUrl === "string" ? session.recordingUrl : null,
-    output: typeof session.output === "object" && session.output !== null
-      ? session.output as Record<string, unknown>
-      : null,
-    finalStatus
-  };
-
   return {
-    status: "completed",
+    status: "queued",
     source: "browseruse",
-    data: artifact
+    sessionId,
+    liveUrl: typeof created.liveUrl === "string" ? created.liveUrl : null
   };
 }
 

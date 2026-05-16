@@ -142,7 +142,7 @@ export async function runFullDemoFlow() {
     data: {
       tenantId: ac.tenantId,
       attorneyId: ac.attorneyId,
-      demoMode: true,
+      demoMode: !isLive,
       status: CaseStatus.INTAKE_PENDING,
       clientName: demoClient.clientName,
       clientPhone: demoClient.phone,

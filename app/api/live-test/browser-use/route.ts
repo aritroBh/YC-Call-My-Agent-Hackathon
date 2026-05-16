@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       purpose: "claim_form"
     });
 
-    if (result.status !== "completed" || !result.data) {
+    if (result.status === "error") {
       return NextResponse.json(
         {
           ok: false,
@@ -97,52 +97,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const output = result.data.output ?? {};
-    const confirmationText = typeof output.confirmationText === "string"
-      ? output.confirmationText
-      : "Browser Use mock portal run completed";
-
-    const document = await db.caseDocument.create({
-      data: {
+    if (result.status === "queued") {
+      await recordProviderEvent({
+        provider: "browser_use",
+        eventType: "session.started",
+        status: "pending",
         caseId: caseRecord.id,
-        type: "OTHER",
-        name: "Browser Use mock portal artifact",
-        status: "RECEIVED",
-        requiresAttorneyApproval: false,
-        generatedAt: new Date(),
-        contentPreview: confirmationText,
-        metadata: toJsonValue({
-          source: "browser_use",
-          sessionId: result.data.sessionId,
-          liveUrl: result.data.liveUrl,
-          screenshotUrl: result.data.screenshotUrl,
-          recordingUrl: result.data.recordingUrl,
-          output
-        })
-      }
-    });
+        payload: {
+          sessionId: result.sessionId,
+          liveUrl: result.liveUrl
+        }
+      });
 
-    await recordProviderEvent({
-      provider: "browser_use",
-      eventType: "session.completed",
-      status: "processed",
-      caseId: caseRecord.id,
-      payload: {
-        sessionId: result.data.sessionId,
-        liveUrl: result.data.liveUrl,
-        screenshotUrl: result.data.screenshotUrl,
-        recordingUrl: result.data.recordingUrl,
-        output,
-        documentId: document.id
-      }
-    });
+      return NextResponse.json({
+        ok: true,
+        status: "queued",
+        caseId: caseRecord.id,
+        sessionId: result.sessionId
+      });
+    }
 
-    return NextResponse.json({
-      ok: true,
-      caseId: caseRecord.id,
-      documentId: document.id,
-      artifact: result.data
-    });
+    return NextResponse.json({ ok: true, status: result.status });
   } catch (error) {
     return NextResponse.json(
       { ok: false, error: error instanceof Error ? error.message : "Unknown error" },
