@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, PhoneCall, RefreshCcw, Shield, Sparkles, Zap } from "lucide-react";
-import type { DashboardCase } from "@/lib/types";
-import { DEMO_BANNER } from "@/lib/demo-content";
-import { formatDate, formatShortDateTime } from "@/lib/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronRight, PhoneCall, Play, RefreshCcw, Sparkles } from "lucide-react";
+import { motion } from "framer-motion";
+import type { DashboardCase, ReadinessResponse } from "@/lib/types";
+import { formatDate } from "@/lib/ui";
 import { StatusBadge } from "@/components/StatusBadge";
-import { AgentCard } from "@/components/AgentCard";
 
 type DemoResponse = {
   ok: boolean;
@@ -21,14 +20,6 @@ type CasesPayload = {
   cases: DashboardCase[];
 };
 
-type HealthPayload = {
-  ok: boolean;
-  buildSha: string;
-  demoMode: boolean;
-  providers: Record<string, { name: string; configured: boolean; mockFallback: boolean }>;
-  warnings: string[];
-};
-
 export function DemoCallPanel({
   initialCases,
   inboundNumber
@@ -38,19 +29,13 @@ export function DemoCallPanel({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [latestCaseId, setLatestCaseId] = useState<string | null>(initialCases[0]?.id ?? null);
   const [cases, setCases] = useState(initialCases);
-  const [animatedIds, setAnimatedIds] = useState<string[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
 
-  useEffect(() => {
-    fetch("/api/health", { cache: "no-store" })
-      .then((r) => r.json() as Promise<HealthPayload>)
-      .then((h) => {
-        if (h.warnings.length > 0) {
-          setWarnings(h.warnings);
-        }
-      })
+  const refreshReadiness = useCallback(() => {
+    fetch("/api/readiness", { cache: "no-store" })
+      .then((response) => response.json() as Promise<ReadinessResponse>)
+      .then(setReadiness)
       .catch(() => {});
   }, []);
 
@@ -62,230 +47,264 @@ export function DemoCallPanel({
       }
 
       const payload = (await response.json()) as CasesPayload;
-      setCases((current) => {
-        const currentIds = new Set(current.map((item) => item.id));
-        const newIds = payload.cases
-          .map((item) => item.id)
-          .filter((id) => !currentIds.has(id));
-
-        if (newIds.length > 0) {
-          setAnimatedIds(newIds);
-          setLatestCaseId(newIds[0]);
-          setTimeout(() => {
-            setAnimatedIds((existing) => existing.filter((id) => !newIds.includes(id)));
-          }, 320);
-        }
-
-        return payload.cases;
-      });
+      setCases(payload.cases);
     } catch {
-      // ignore refresh errors - no white screens
+      return;
     }
   }
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      void refreshCases();
-    }, 5000);
+    refreshReadiness();
+  }, [refreshReadiness]);
 
+  useEffect(() => {
+    const timer = setInterval(() => void refreshCases(), 5000);
     return () => clearInterval(timer);
   }, []);
 
-  async function run(action: string) {
+  async function run(action: "simulate-intake" | "run-full-flow") {
     setBusy(action);
     setError(null);
     try {
-      const path =
-        action === "reset"
-          ? "/api/demo/reset"
-          : action === "simulate-intake"
-            ? "/api/demo/simulate-intake"
-            : action === "run-full-flow"
-              ? "/api/demo/run-full-flow"
-              : "/api/demo/simulate-agent-complete";
-
+      const path = action === "simulate-intake" ? "/api/demo/simulate-intake" : "/api/demo/run-full-flow";
       const response = await fetch(path, { method: "POST" });
       const payload = (await response.json()) as DemoResponse;
       if (!response.ok || !payload.ok) {
         setError(payload.error ?? `Request failed (HTTP ${response.status})`);
         return;
       }
-      if (payload.caseId) {
-        setLatestCaseId(payload.caseId);
-      }
+
       await refreshCases();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Network error");
+      refreshReadiness();
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Network error");
     } finally {
       setBusy(null);
     }
   }
 
-  const liveCount = useMemo(
-    () => cases.filter((caseItem) => caseItem.tasks.some((task) => task.status === "RUNNING")).length,
-    [cases]
+  const latestCase = cases[0] ?? null;
+
+  const activitySteps = useMemo(
+    () => [
+      {
+        label: "Retainer confirmed",
+        complete: Boolean(latestCase && latestCase.status !== "INTAKE_PENDING")
+      },
+      {
+        label: "Carrier call started",
+        complete: Boolean(latestCase?.tasks.some((task) => task.type === "INSURANCE_CARRIER"))
+      },
+      {
+        label: "Transcript received",
+        complete: Boolean(latestCase?.tasks.some((task) => task.type === "INSURANCE_CARRIER" && task.callId))
+      },
+      {
+        label: "Claim number extracted",
+        complete: Boolean(latestCase?.insuranceClaim?.claimNumber)
+      },
+      {
+        label: "Attorney review ready",
+        complete: latestCase?.status === "REVIEW_READY"
+      }
+    ],
+    [latestCase]
   );
 
+  const providers = readiness
+    ? [
+        { name: "AgentPhone", status: readiness.providers.agentphone.status, detail: readiness.providers.agentphone.detail },
+        { name: "Gemini", status: readiness.providers.gemini.status, detail: readiness.providers.gemini.detail },
+        { name: "AgentMail", status: readiness.providers.agentmail.status, detail: readiness.providers.agentmail.detail },
+        { name: "Stripe", status: readiness.providers.stripe.status, detail: readiness.providers.stripe.detail },
+        { name: "Supermemory", status: readiness.providers.supermemory.status, detail: readiness.providers.supermemory.detail },
+        { name: "Voice bridge", status: readiness.providers.voiceBridge.status, detail: readiness.providers.voiceBridge.detail }
+      ]
+    : [];
+
   return (
-    <div className="space-y-6">
-      {warnings.length > 0 ? (
-        <div className="panel-card border-amber-500/20 bg-amber-500/6 p-4">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-amber-100">Provider fallback active</p>
-              <ul className="mt-2 space-y-1">
-                {warnings.map((w, i) => (
-                  <li key={i} className="text-sm text-amber-200/80">{w}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      <section className="panel-card p-6 lg:p-8">
-        <div className="flex flex-col gap-8 xl:flex-row xl:items-center xl:justify-between">
-          <div className="max-w-3xl">
-            <div className="flex items-center gap-4">
-              <div className="flex h-20 w-20 items-center justify-center rounded-[28px] border border-white/8 bg-[var(--bg-elevated)]">
-                <PhoneCall className="h-10 w-10 text-[var(--accent)]" />
-              </div>
+    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="space-y-8">
+        <section className="panel-card px-8 py-8">
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="space-y-5">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[var(--text-faint)]">
-                  Live demo
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-text-subtle">
+                  Demo walkthrough
                 </p>
-                <h1 className="mt-2 text-4xl font-semibold tracking-tight text-[var(--text-primary)] text-balance">
-                  Call this number to start a PI case
+                <h1 className="mt-3 max-w-3xl text-4xl font-semibold leading-tight text-text">
+                  Get the claim number and adjuster after retainer.
                 </h1>
+                <p className="mt-4 max-w-2xl text-base leading-7 text-text-muted">
+                  ClaimRunner calls the carrier, captures the transcript, extracts the claim facts, and stops at attorney review.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface-muted/55 px-5 py-5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+                  Demo intake number
+                </p>
+                <p className="mt-3 font-mono text-3xl font-semibold tracking-tight text-text">{inboundNumber}</p>
               </div>
             </div>
 
-            <div className="mt-6 rounded-[24px] border border-white/8 bg-black/15 px-5 py-4">
-              <p className="font-mono text-2xl text-[var(--text-primary)]">{inboundNumber}</p>
-              <p className="mt-2 text-sm text-[var(--text-muted)]">{DEMO_BANNER}</p>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => void run("run-full-flow")}
+                disabled={busy !== null}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 py-4 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                {busy === "run-full-flow" ? "Starting lookup..." : "Start claim lookup"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void run("simulate-intake")}
+                disabled={busy !== null}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-white px-5 py-3 text-sm font-semibold text-text transition hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <Sparkles className="h-4 w-4" />
+                {busy === "simulate-intake" ? "Simulating intake..." : "Simulate intake"}
+              </button>
+              <button
+                type="button"
+                onClick={refreshReadiness}
+                disabled={busy !== null}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-white px-5 py-3 text-sm font-semibold text-text transition hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <RefreshCcw className="h-4 w-4" />
+                Check integrations
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {error ? (
+          <div className="rounded-lg border border-danger/15 bg-danger-soft px-5 py-4 text-sm text-danger">
+            {error}
+          </div>
+        ) : null}
+
+        <section className="panel-card overflow-hidden">
+          <div className="border-b border-border bg-surface-muted/55 px-6 py-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+                  Recent lookups
+                </p>
+                <h2 className="mt-1 text-xl font-semibold text-text">Claim lookup output</h2>
+              </div>
+              <span className="rounded-full border border-border bg-white px-3 py-1 text-xs text-text-muted">
+                {cases.length} cases
+              </span>
             </div>
           </div>
 
-          <div className="w-full max-w-[420px] space-y-3">
-            <button
-              type="button"
-              onClick={() => void run("run-full-flow")}
-              disabled={busy !== null}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
-            >
-              <Zap className="h-4 w-4" />
-              {busy === "run-full-flow" ? "Running full flow..." : "Run Full Flow"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void run("simulate-intake")}
-              disabled={busy !== null}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/3 px-5 py-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/6 disabled:opacity-60"
-            >
-              <Sparkles className="h-4 w-4" />
-              {busy === "simulate-intake" ? "Simulating..." : "Simulate intake"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void run("simulate-agent-complete")}
-              disabled={busy !== null}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/3 px-5 py-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/6 disabled:opacity-60"
-            >
-              <Shield className="h-4 w-4" />
-              {busy === "simulate-agent-complete" ? "Completing..." : "Complete agents"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void run("reset")}
-              disabled={busy !== null}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/20 px-5 py-3 text-sm font-semibold text-red-100 transition hover:bg-red-500/10 disabled:opacity-60"
-            >
-              <RefreshCcw className="h-4 w-4" />
-              {busy === "reset" ? "Resetting..." : "Reset demo"}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {error ? (
-        <div className="panel-card border-red-500/20 bg-red-500/6 p-4">
-          <p className="text-sm font-semibold text-red-200">Error</p>
-          <p className="mt-1 text-sm text-red-100/80">{error}</p>
-        </div>
-      ) : null}
-
-      <section className="panel-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
-              Live cases feed
-            </p>
-            <h2 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-              Demo case activity
-            </h2>
-          </div>
-          <div className="flex items-center gap-2 rounded-full border border-white/8 bg-black/15 px-3 py-1.5 text-xs text-[var(--text-muted)]">
-            <span className={`h-2 w-2 rounded-full ${liveCount > 0 ? "bg-emerald-400 pulse-dot" : "bg-[var(--text-faint)]"}`} />
-            {liveCount > 0 ? "Agents running" : "No active swarm"}
-          </div>
-        </div>
-
-        <div className="mt-5 space-y-4">
           {cases.length === 0 ? (
-            <div className="panel-elevated px-4 py-6 text-sm text-[var(--text-muted)]">
-              No demo cases yet. Use &quot;Run Full Flow&quot; to see the complete pipeline or &quot;Simulate intake&quot; to create a case.
+            <div className="px-6 py-16 text-center">
+              <p className="text-base font-semibold text-text">No claim lookups yet.</p>
+              <p className="mt-2 text-sm leading-6 text-text-muted">
+                Start a demo run and ClaimRunner will show the claim number, adjuster, and attorney review state here.
+              </p>
             </div>
           ) : (
-            cases.map((caseItem) => (
-              <article
-                key={caseItem.id}
-                className={`panel-elevated overflow-hidden p-5 ${animatedIds.includes(caseItem.id) ? "animate-case-enter" : ""}`}
-              >
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h3 className="truncate text-xl font-semibold text-[var(--text-primary)]">
-                        {caseItem.clientName}
-                      </h3>
-                      <StatusBadge
-                        status={caseItem.status}
-                        pulse={caseItem.tasks.some((task) => task.status === "RUNNING")}
-                      />
+            <div className="divide-y divide-border">
+              {cases.map((caseItem, index) => (
+                <motion.article
+                  key={caseItem.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.03 }}
+                  className="px-6 py-5"
+                >
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-lg font-semibold text-text">{caseItem.clientName}</p>
+                        <StatusBadge status={caseItem.status} />
+                      </div>
+                      <p className="text-sm text-text-muted">
+                        {caseItem.insuranceCarrier ?? "Carrier pending"} | {formatDate(caseItem.accidentDate)}
+                      </p>
                     </div>
-                    <p className="mt-2 text-sm text-[var(--text-muted)]">
-                      {formatDate(caseItem.accidentDate)} | {caseItem.accidentLocation ?? "Location pending"}
-                    </p>
-                    <p className="mt-2 text-sm text-[var(--text-muted)]">
-                      Claim {caseItem.insuranceClaim?.claimNumber ?? "pending"} | Last touch {formatShortDateTime(caseItem.updatedAt)}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-3">
-                    {latestCaseId === caseItem.id ? (
-                      <span className="rounded-full border border-violet-500/20 bg-violet-500/10 px-3 py-1.5 text-xs uppercase tracking-[0.18em] text-violet-100">
-                        Focus case
-                      </span>
-                    ) : null}
-                    <Link
-                      href={`/cases/${caseItem.id}`}
-                      className="rounded-full border border-white/10 px-4 py-2 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/6"
-                    >
-                      Open case
-                    </Link>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">Claim #</p>
+                        <p className="mt-1 text-sm text-text">{caseItem.insuranceClaim?.claimNumber ?? "Pending"}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">Adjuster</p>
+                        <p className="mt-1 text-sm text-text">{caseItem.insuranceClaim?.adjusterName ?? "Pending"}</p>
+                      </div>
+                      <div className="flex items-end justify-start lg:justify-end">
+                        <Link
+                          href={`/cases/${caseItem.id}`}
+                          className="inline-flex items-center gap-2 text-sm font-medium text-accent transition hover:opacity-80"
+                        >
+                          Open case
+                          <ChevronRight className="h-4 w-4" />
+                        </Link>
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                <div className="mt-5 space-y-3">
-                  {caseItem.tasks.map((task) => (
-                    <AgentCard key={task.id} task={task} />
-                  ))}
-                </div>
-              </article>
-            ))
+                </motion.article>
+              ))}
+            </div>
           )}
-        </div>
-      </section>
+        </section>
+      </div>
+
+      <aside className="space-y-6">
+        <section className="panel-card px-6 py-6">
+          <div className="flex items-center gap-3">
+            <PhoneCall className="h-4 w-4 text-accent" />
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+                Activity
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-text">Current walkthrough state</h2>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            {activitySteps.map((step, index) => (
+              <div key={step.label} className="grid grid-cols-[18px_minmax(0,1fr)] gap-3">
+                <div className="flex flex-col items-center">
+                  <div className={step.complete ? "h-3 w-3 rounded-full bg-success" : "h-3 w-3 rounded-full bg-border-strong"} />
+                  {index < activitySteps.length - 1 ? <div className="mt-2 h-full w-px bg-border" /> : null}
+                </div>
+                <p className={step.complete ? "text-sm font-medium text-text" : "text-sm text-text-muted"}>{step.label}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel-card px-6 py-6">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+            Integration status
+          </p>
+          <div className="mt-5 space-y-3">
+            {providers.map((provider) => (
+              <div key={provider.name} className="rounded-lg border border-border bg-surface-muted/35 px-4 py-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-medium text-text">{provider.name}</p>
+                  <StatusBadge status={provider.status} />
+                </div>
+                {provider.detail ? <p className="mt-2 text-sm leading-6 text-text-muted">{provider.detail}</p> : null}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-info/15 bg-info-soft px-6 py-5 text-sm text-info">
+          <p className="font-semibold">Attorney review</p>
+          <p className="mt-2 leading-6 text-info/85">
+            ClaimRunner stops after claim number and adjuster proof. Review packet approval happens on the case page.
+          </p>
+        </section>
+      </aside>
     </div>
   );
 }

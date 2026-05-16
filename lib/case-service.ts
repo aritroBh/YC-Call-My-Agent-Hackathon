@@ -52,11 +52,13 @@ function mapTask(task: {
   type: string;
   title: string;
   status: string;
+  callId: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
   extractedFacts: Prisma.JsonValue | null;
   lastError: string | null;
   requiresReview: boolean;
+  metadata: Prisma.JsonValue | null;
   createdAt: Date;
 }) {
   return {
@@ -64,11 +66,13 @@ function mapTask(task: {
     type: task.type,
     title: task.title,
     status: task.status,
+    callId: task.callId,
     startedAt: task.startedAt?.toISOString() ?? null,
     completedAt: task.completedAt?.toISOString() ?? null,
     extractedFacts: (task.extractedFacts as Record<string, unknown> | null) ?? null,
     lastError: task.lastError,
     requiresReview: task.requiresReview,
+    metadata: (task.metadata as Record<string, unknown> | null) ?? null,
     createdAt: task.createdAt.toISOString()
   };
 }

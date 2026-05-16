@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Radio, Sparkles } from "lucide-react";
+import { BellRing, ClipboardList, Radio } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import type { CaseEvent } from "@/lib/events";
 import type { CaseTask } from "@/lib/types";
 import { formatDateTime } from "@/lib/ui";
 import { AgentCard } from "@/components/AgentCard";
+import { cn } from "@/lib/utils";
 
 function eventSummary(event: CaseEvent) {
-  if (!event.payload) {
+  if (!event.payload || Object.keys(event.payload).length === 0) {
     return "System event";
   }
 
   return Object.entries(event.payload)
-    .slice(0, 3)
+    .slice(0, 4)
     .map(([key, value]) => `${key}: ${String(value)}`)
     .join(" | ");
 }
@@ -47,20 +49,26 @@ export function LiveActivityFeed({
     }
 
     setShowBanner(true);
-    const timer = setTimeout(() => setShowBanner(false), 3000);
+    const timer = setTimeout(() => setShowBanner(false), 3500);
     return () => clearTimeout(timer);
   }, [latestDispatchId]);
 
   return (
-    <section className="space-y-4">
-      {showBanner ? (
-        <div className="panel-elevated animate-swarm-banner flex items-center gap-3 border-violet-500/25 px-4 py-3 text-sm text-violet-100">
-          <Sparkles className="h-4 w-4 text-violet-300" />
-          Swarm dispatched. Every artifact now lands in the timeline.
-        </div>
-      ) : null}
+    <div className="space-y-5">
+      <AnimatePresence>
+        {showBanner ? (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="rounded-lg border border-accent/18 bg-accent-soft px-4 py-3 text-sm text-accent"
+          >
+            Claim lookup started. New proof is arriving in the case activity feed.
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_360px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           {tasks.map((task) => (
             <AgentCard
@@ -73,60 +81,56 @@ export function LiveActivityFeed({
           ))}
         </div>
 
-        <aside className="panel-card h-fit p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
-                Activity log
-              </p>
-              <h3 className="mt-2 text-base font-semibold text-[var(--text-primary)]">
-                Live control channel
-              </h3>
-            </div>
-            <div className="flex items-center gap-2 rounded-full border border-white/8 bg-black/15 px-3 py-1.5 text-xs text-[var(--text-muted)]">
-              <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400 pulse-dot" : reconnecting ? "bg-amber-300 pulse-dot" : "bg-[var(--text-faint)]"}`} />
-              {connected ? "Live" : reconnecting ? "Reconnecting" : "Idle"}
+        <aside className="panel-card overflow-hidden">
+          <div className="border-b border-border bg-surface-muted/55 px-5 py-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <BellRing className="h-4 w-4 text-accent" />
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+                    Case activity
+                  </p>
+                  <h3 className="mt-1 text-base font-semibold text-text">Recent proof events</h3>
+                </div>
+              </div>
+              <div
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em]",
+                  connected ? "bg-success-soft text-success" : reconnecting ? "bg-warning-soft text-warning" : "bg-surface text-text-subtle"
+                )}
+              >
+                {connected ? "Live" : reconnecting ? "Reconnecting" : "Idle"}
+              </div>
             </div>
           </div>
 
-          <div className="mt-5 space-y-3">
+          <div className="max-h-[720px] space-y-4 overflow-y-auto px-5 py-5">
             {events.length === 0 ? (
-              <div className="panel-elevated flex items-center gap-3 px-4 py-4 text-sm text-[var(--text-muted)]">
-                <Bot className="h-4 w-4 text-[var(--text-faint)]" />
-                Waiting for visible agent artifacts.
+              <div className="rounded-lg border border-border bg-surface-muted/45 px-4 py-8 text-center">
+                <ClipboardList className="mx-auto h-5 w-5 text-text-subtle" />
+                <p className="mt-3 text-sm font-medium text-text">Waiting for case activity.</p>
+                <p className="mt-1 text-sm text-text-muted">Webhook proof and workflow events will appear here.</p>
               </div>
             ) : (
               [...events]
                 .reverse()
-                .slice(0, 8)
-                .map((event, index) => (
-                  <article
-                    key={event.id}
-                    className="panel-elevated px-4 py-4 animate-transcript-line"
-                    style={{ animationDelay: `${index * 30}ms` }}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-2xl border border-white/8 bg-black/15">
-                        <Radio className="h-4 w-4 text-violet-200" />
+                .slice(0, 12)
+                .map((event) => (
+                  <article key={event.id} className="rounded-lg border border-border bg-white px-4 py-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-text">{event.type.replaceAll("_", " ")}</p>
+                        <p className="mt-2 break-words text-sm leading-6 text-text-muted">{eventSummary(event)}</p>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-[var(--text-primary)]">
-                          {event.type.replaceAll("_", " ")}
-                        </p>
-                        <p className="mt-1 break-words text-sm text-[var(--text-muted)]">
-                          {eventSummary(event)}
-                        </p>
-                        <p className="mt-2 text-xs text-[var(--text-faint)]">
-                          {formatDateTime(event.createdAt)}
-                        </p>
-                      </div>
+                      <Radio className="mt-0.5 h-4 w-4 shrink-0 text-text-subtle" />
                     </div>
+                    <p className="mt-3 text-xs text-text-subtle">{formatDateTime(event.createdAt)}</p>
                   </article>
                 ))
             )}
           </div>
         </aside>
       </div>
-    </section>
+    </div>
   );
 }

@@ -5,11 +5,13 @@ export type CaseTask = {
   type: string;
   title: string;
   status: string;
+  callId?: string | null;
   startedAt: string | null;
   completedAt: string | null;
   extractedFacts: Record<string, unknown> | null;
   lastError?: string | null;
   requiresReview?: boolean;
+  metadata?: Record<string, unknown> | null;
   createdAt?: string;
 };
 
@@ -121,4 +123,43 @@ export type CaseStreamState = {
   reconnecting: boolean;
   lastEvent: CaseEvent | null;
   events: CaseEvent[];
+};
+
+export type ProviderReadiness = {
+  configured: boolean;
+  liveVerified: boolean;
+  status:
+    | "LIVE"
+    | "CONFIGURED"
+    | "STUB"
+    | "MOCK"
+    | "MISSING"
+    | "ERROR"
+    | "DB_FALLBACK"
+    | "SKIPPED"
+    | "PLANNED"
+    | "LOADING";
+  detail?: string;
+  fallback?: boolean;
+  inboundNumber?: string | null;
+  webhookUrl?: string;
+};
+
+export type ReadinessResponse = {
+  ok: boolean;
+  mode: "demo" | "live_demo" | "production";
+  providers: {
+    database: ProviderReadiness;
+    agentphone: ProviderReadiness;
+    agentmail: ProviderReadiness;
+    gemini: ProviderReadiness;
+    moss: ProviderReadiness;
+    supermemory: ProviderReadiness;
+    payment: ProviderReadiness;
+    stripe: ProviderReadiness;
+    browserUse: ProviderReadiness;
+    voiceBridge: ProviderReadiness;
+  };
+  warnings: string[];
+  blockers: string[];
 };

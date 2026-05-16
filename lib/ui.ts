@@ -77,25 +77,37 @@ export function getStatusPresentation(status: string) {
     string,
     {
       label: string;
-      tone: "gray" | "blue" | "amber" | "purple" | "green" | "white" | "red";
+      tone: "gray" | "blue" | "amber" | "purple" | "green" | "white" | "red" | "blue-gray";
     }
   > = {
     INTAKE_PENDING: { label: "Intake pending", tone: "gray" },
-    INTAKE_COMPLETE: { label: "Intake complete", tone: "blue" },
+    INTAKE_COMPLETE: { label: "Intake confirmed", tone: "blue-gray" },
     INTAKE_REVIEW_NEEDED: { label: "Review needed", tone: "amber" },
     RETAINER_SENT: { label: "Retainer sent", tone: "amber" },
-    RETAINER_SIGNED: { label: "Agents dispatched", tone: "purple" },
-    AGENTS_DISPATCHED: { label: "Agents dispatched", tone: "purple" },
+    RETAINER_SIGNED: { label: "Claim lookup started", tone: "blue-gray" },
+    AGENTS_DISPATCHED: { label: "Claim lookup active", tone: "blue" },
     RECORDS_PENDING: { label: "Records pending", tone: "amber" },
-    REVIEW_READY: { label: "Ready for review", tone: "green" },
-    DEMAND_SENT: { label: "Demand sent", tone: "green" },
+    REVIEW_READY: { label: "Attorney review ready", tone: "blue" },
+    DEMAND_SENT: { label: "Review packet sent", tone: "green" },
     SETTLED: { label: "Settled", tone: "white" },
+
     PENDING: { label: "Queued", tone: "gray" },
-    RUNNING: { label: "Running", tone: "purple" },
+    RUNNING: { label: "In progress", tone: "blue" },
     COMPLETED: { label: "Completed", tone: "green" },
     FAILED: { label: "Failed", tone: "red" },
     RETRY_PENDING: { label: "Retry pending", tone: "amber" },
-    MANUAL_NEEDED: { label: "Manual follow-up", tone: "red" }
+    MANUAL_NEEDED: { label: "Attorney review", tone: "amber" },
+
+    LIVE: { label: "Live", tone: "green" },
+    CONFIGURED: { label: "Configured", tone: "blue-gray" },
+    MOCK: { label: "Mock", tone: "amber" },
+    STUB: { label: "Stub", tone: "amber" },
+    MISSING: { label: "Missing", tone: "red" },
+    ERROR: { label: "Error", tone: "red" },
+    DB_FALLBACK: { label: "DB fallback", tone: "gray" },
+    SKIPPED: { label: "Skipped", tone: "gray" },
+    LOADING: { label: "Loading", tone: "gray" },
+    PLANNED: { label: "Planned", tone: "amber" }
   };
 
   return map[status] ?? { label: status.replaceAll("_", " ").toLowerCase(), tone: "gray" as const };
@@ -103,10 +115,10 @@ export function getStatusPresentation(status: string) {
 
 export function getAgentTypeLabel(type: string) {
   const map: Record<string, string> = {
-    INSURANCE_CARRIER: "Insurance Carrier",
-    MEDICAL_RECORDS: "Medical Records",
+    INSURANCE_CARRIER: "Carrier call",
+    MEDICAL_RECORDS: "Records request",
     POLICE_REPORT: "Police Report",
-    CLIENT_COMMS: "Client Comms"
+    CLIENT_COMMS: "Client update"
   };
 
   return map[type] ?? type.replaceAll("_", " ");
@@ -115,7 +127,7 @@ export function getAgentTypeLabel(type: string) {
 export function getAgentStepLabel(type: string) {
   const map: Record<string, string> = {
     INSURANCE_CARRIER: "Calling carrier and extracting claim facts",
-    MEDICAL_RECORDS: "Sending HIPAA and logging ETA",
+    MEDICAL_RECORDS: "Sending authorization and logging provider response",
     POLICE_REPORT: "Requesting collision report",
     CLIENT_COMMS: "Drafting and sending client update"
   };

@@ -1,11 +1,9 @@
 import {
-  BadgeCheck,
   BellRing,
-  Bot,
+  ClipboardCheck,
   FileClock,
-  FilePlus2,
   Mail,
-  PhoneIncoming,
+  PhoneCall,
   ShieldCheck
 } from "lucide-react";
 import type { CaseEvent } from "@/lib/events";
@@ -20,10 +18,14 @@ type TimelineItem = {
   icon: JSX.Element;
 };
 
+function humanizeEventType(type: string) {
+  return type.replaceAll("_", " ");
+}
+
 function fromEvents(events: CaseEvent[]): TimelineItem[] {
   return events.map((event) => ({
     id: `event-${event.id}`,
-    title: event.type.replaceAll("_", " "),
+    title: humanizeEventType(event.type),
     detail:
       event.payload && Object.keys(event.payload).length > 0
         ? Object.entries(event.payload)
@@ -31,7 +33,7 @@ function fromEvents(events: CaseEvent[]): TimelineItem[] {
             .join(" | ")
         : "System event",
     at: event.createdAt,
-    icon: <BellRing className="h-4 w-4 text-violet-200" />
+    icon: <BellRing className="h-4 w-4 text-info" />
   }));
 }
 
@@ -44,60 +46,31 @@ export function Timeline({
 }) {
   const items: TimelineItem[] = [];
 
-  const inbound = caseItem.transcripts.find((transcript) => transcript.direction === "INBOUND");
-  if (inbound) {
-    items.push({
-      id: `inbound-${inbound.id}`,
-      title: "Client called inbound line",
-      detail: inbound.summary ?? inbound.participant,
-      at: inbound.createdAt,
-      icon: <PhoneIncoming className="h-4 w-4 text-indigo-200" />
-    });
-  }
-
   items.push({
     id: `case-${caseItem.id}`,
-    title: "Case created",
-    detail: `${caseItem.clientName} case opened in mission control`,
+    title: "Matter opened",
+    detail: `${caseItem.clientName} entered the claims desk`,
     at: caseItem.createdAt,
-    icon: <FilePlus2 className="h-4 w-4 text-white" />
-  });
-
-  items.push({
-    id: `intake-${caseItem.id}`,
-    title: "Intake completed",
-    detail: `${caseItem.accidentLocation ?? "Location pending"} | ${caseItem.injuryDescription ?? "Injury detail pending"}`,
-    at: caseItem.createdAt,
-    icon: <BadgeCheck className="h-4 w-4 text-sky-200" />
+    icon: <ClipboardCheck className="h-4 w-4 text-accent" />
   });
 
   if (caseItem.retainerSentAt) {
     items.push({
       id: `retainer-sent-${caseItem.id}`,
       title: "Retainer sent",
-      detail: "Engagement packet created and payment link issued",
+      detail: "Engagement packet and payment request issued",
       at: caseItem.retainerSentAt,
-      icon: <FileClock className="h-4 w-4 text-amber-200" />
+      icon: <FileClock className="h-4 w-4 text-warning" />
     });
   }
 
   if (caseItem.retainerSignedAt || caseItem.paymentConfirmedAt) {
     items.push({
-      id: `retainer-signed-${caseItem.id}`,
-      title: "Retainer signed",
-      detail: "Payment confirmed and client engagement activated",
+      id: `retainer-confirmed-${caseItem.id}`,
+      title: "Retainer confirmed",
+      detail: "Client retained and claim lookup may proceed",
       at: caseItem.paymentConfirmedAt ?? caseItem.retainerSignedAt ?? caseItem.createdAt,
-      icon: <ShieldCheck className="h-4 w-4 text-violet-200" />
-    });
-  }
-
-  if (caseItem.dispatchStartedAt) {
-    items.push({
-      id: `dispatch-${caseItem.id}`,
-      title: "Agents dispatched",
-      detail: "Insurance, records, and client comms moved into active queue",
-      at: caseItem.dispatchStartedAt,
-      icon: <Bot className="h-4 w-4 text-violet-200" />
+      icon: <ShieldCheck className="h-4 w-4 text-success" />
     });
   }
 
@@ -105,45 +78,25 @@ export function Timeline({
     if (task.startedAt) {
       items.push({
         id: `task-start-${task.id}`,
-        title: `${getAgentTypeLabel(task.type)} agent started`,
+        title: `${getAgentTypeLabel(task.type)} started`,
         detail: task.title,
         at: task.startedAt,
-        icon: <Bot className="h-4 w-4 text-violet-200" />
+        icon: <PhoneCall className="h-4 w-4 text-info" />
       });
     }
 
-    if (task.completedAt && task.type === "INSURANCE_CARRIER") {
+    if (task.completedAt) {
       items.push({
-        id: `claim-${task.id}`,
-        title: "Claim extracted",
+        id: `task-finish-${task.id}`,
+        title: `${getAgentTypeLabel(task.type)} completed`,
         detail:
-          typeof task.extractedFacts?.claimNumber === "string"
+          task.type === "INSURANCE_CARRIER" && typeof task.extractedFacts?.claimNumber === "string"
             ? `Claim number ${task.extractedFacts.claimNumber}`
-            : "Insurance facts captured",
+            : task.type === "MEDICAL_RECORDS" && typeof task.extractedFacts?.providerName === "string"
+              ? `${task.extractedFacts.providerName} updated`
+              : task.title,
         at: task.completedAt,
-        icon: <BadgeCheck className="h-4 w-4 text-emerald-200" />
-      });
-    }
-  });
-
-  caseItem.medicalRecords.forEach((record) => {
-    if (record.hipaaSentAt) {
-      items.push({
-        id: `hipaa-${record.id}`,
-        title: "HIPAA sent",
-        detail: `${record.providerName} received authorization packet`,
-        at: record.hipaaSentAt,
-        icon: <Mail className="h-4 w-4 text-amber-200" />
-      });
-    }
-
-    if (record.eta) {
-      items.push({
-        id: `eta-${record.id}`,
-        title: "Records ETA logged",
-        detail: `${record.providerName} | ${record.eta}`,
-        at: record.updatedAt,
-        icon: <FileClock className="h-4 w-4 text-amber-200" />
+        icon: <ClipboardCheck className="h-4 w-4 text-success" />
       });
     }
   });
@@ -154,7 +107,7 @@ export function Timeline({
       title: "Client update sent",
       detail: `${comm.channel} | ${getCommUpdateType(comm.metadata)}`,
       at: comm.createdAt,
-      icon: <Mail className="h-4 w-4 text-indigo-200" />
+      icon: <Mail className="h-4 w-4 text-info" />
     });
   });
 
@@ -162,9 +115,9 @@ export function Timeline({
     items.push({
       id: `review-${caseItem.id}`,
       title: "Attorney review approved",
-      detail: "Demand promotion gate cleared",
+      detail: "Review packet cleared for the next legal step",
       at: caseItem.reviewApprovedAt,
-      icon: <ShieldCheck className="h-4 w-4 text-emerald-200" />
+      icon: <ShieldCheck className="h-4 w-4 text-success" />
     });
   }
 
@@ -173,33 +126,32 @@ export function Timeline({
     .filter((item, index, array) => array.findIndex((candidate) => candidate.id === item.id) === index);
 
   return (
-    <section className="panel-card p-5">
+    <section className="panel-card px-6 py-6">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
-          Timeline
+        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-text-subtle">
+          Case activity
         </p>
-        <h2 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-          Visible chain of custody
-        </h2>
+        <h2 className="mt-2 text-xl font-semibold text-text">Visible chain of proof</h2>
+        <p className="mt-2 text-sm leading-6 text-text-muted">
+          Intake, carrier proof, records requests, client updates, and attorney approval.
+        </p>
       </div>
 
-      <div className="mt-5 space-y-4">
-        {merged.map((item) => (
-          <article key={item.id} className="grid grid-cols-[20px_minmax(0,1fr)] gap-4">
+      <div className="mt-6 space-y-4">
+        {merged.map((item, index) => (
+          <article key={item.id} className="grid grid-cols-[40px_minmax(0,1fr)] gap-4">
             <div className="flex flex-col items-center">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/8 bg-black/18">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface-muted">
                 {item.icon}
               </div>
-              <div className="mt-2 h-full w-px bg-white/8" />
+              {index < merged.length - 1 ? <div className="mt-2 h-full w-px bg-border" /> : null}
             </div>
-            <div className="panel-elevated p-4">
+            <div className="panel-elevated px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{item.title}</h3>
-                <p className="text-xs text-[var(--text-faint)]">{formatDateTime(item.at)}</p>
+                <h3 className="text-sm font-semibold text-text">{item.title}</h3>
+                <p className="text-xs text-text-subtle">{formatDateTime(item.at)}</p>
               </div>
-              <p className="mt-2 break-words text-sm leading-6 text-[var(--text-muted)]">
-                {item.detail}
-              </p>
+              <p className="mt-2 break-words text-sm leading-6 text-text-muted">{item.detail}</p>
             </div>
           </article>
         ))}

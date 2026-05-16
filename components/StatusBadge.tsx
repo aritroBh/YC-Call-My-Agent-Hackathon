@@ -1,14 +1,15 @@
-import clsx from "clsx";
+import { cn } from "@/lib/utils";
 import { getStatusPresentation } from "@/lib/ui";
 
 const toneClasses = {
-  gray: "border-white/8 bg-white/4 text-[var(--text-muted)]",
-  blue: "border-sky-400/18 bg-sky-400/10 text-sky-200",
-  amber: "border-amber-400/18 bg-amber-400/10 text-amber-200",
-  purple: "border-violet-400/18 bg-violet-500/12 text-violet-200",
-  green: "border-emerald-400/18 bg-emerald-500/10 text-emerald-200",
-  white: "border-white/18 bg-white/6 text-white",
-  red: "border-red-400/18 bg-red-500/10 text-red-200"
+  gray: "border-border bg-surface-muted text-text-muted",
+  blue: "border-info/20 bg-info-soft text-info",
+  "blue-gray": "border-slate-300 bg-slate-100 text-slate-600",
+  amber: "border-warning/20 bg-warning-soft text-warning",
+  purple: "border-accent/20 bg-accent-soft text-accent",
+  green: "border-success/20 bg-success-soft text-success",
+  white: "border-border bg-surface text-text",
+  red: "border-danger/20 bg-danger-soft text-danger"
 } as const;
 
 export function StatusBadge({
@@ -24,23 +25,24 @@ export function StatusBadge({
 
   return (
     <span
-      className={clsx(
-        "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em]",
-        toneClasses[presentation.tone],
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest",
+        toneClasses[presentation.tone as keyof typeof toneClasses],
         className
       )}
     >
       <span
-        className={clsx(
-          "h-1.5 w-1.5 rounded-full",
-          presentation.tone === "green" && "bg-[var(--completed)]",
-          presentation.tone === "purple" && "bg-[var(--running)]",
-          presentation.tone === "amber" && "bg-[var(--warning)]",
-          presentation.tone === "red" && "bg-[var(--failed)]",
-          presentation.tone === "blue" && "bg-sky-300",
-          presentation.tone === "gray" && "bg-[var(--pending)]",
-          presentation.tone === "white" && "bg-white",
-          pulse && "pulse-dot"
+        className={cn(
+          "h-1 w-1 rounded-full",
+          presentation.tone === "green" && "bg-success",
+          presentation.tone === "purple" && "bg-accent",
+          presentation.tone === "amber" && "bg-warning",
+          presentation.tone === "red" && "bg-danger",
+          presentation.tone === "blue" && "bg-info",
+          presentation.tone === "blue-gray" && "bg-slate-400",
+          presentation.tone === "gray" && "bg-text-subtle",
+          presentation.tone === "white" && "bg-text",
+          pulse && "animate-pulse"
         )}
       />
       <span>{presentation.label}</span>

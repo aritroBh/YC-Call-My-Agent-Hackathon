@@ -12,8 +12,8 @@ export default async function DashboardPage() {
   ]);
 
   return (
-    <main className="min-h-screen px-4 py-6 lg:px-8">
-      <div className="mx-auto max-w-[1480px]">
+    <main className="min-h-screen px-4 py-8 lg:px-8">
+      <div className="mx-auto max-w-[1440px]">
         <CaseList initialCases={cases} initialStats={stats} />
       </div>
     </main>

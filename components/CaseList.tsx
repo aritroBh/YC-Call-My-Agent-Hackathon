@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Plus, Radio, Rows3, Shield } from "lucide-react";
+import { ArrowRight, Plus, RefreshCcw } from "lucide-react";
+import { motion } from "framer-motion";
 import type { DashboardCase, DashboardStats } from "@/lib/types";
-import { formatDate, formatShortDateTime } from "@/lib/ui";
+import { formatShortDateTime } from "@/lib/ui";
 import { StatusBadge } from "@/components/StatusBadge";
+import { cn } from "@/lib/utils";
 
 type CasesPayload = {
   cases: DashboardCase[];
@@ -32,7 +34,27 @@ function useDashboardPolling(initialCases: DashboardCase[], initialStats: Dashbo
     return () => clearInterval(timer);
   }, []);
 
-  return { cases, stats, setCases };
+  return { cases, stats, setCases, setStats };
+}
+
+function getNextAction(caseItem: DashboardCase) {
+  if (caseItem.status === "REVIEW_READY") {
+    return "Approve review packet";
+  }
+
+  if (!caseItem.insuranceClaim?.claimNumber) {
+    return "Call carrier";
+  }
+
+  if (caseItem.tasks.some((task) => task.status === "MANUAL_NEEDED")) {
+    return "Resolve blocked proof";
+  }
+
+  if (caseItem.tasks.some((task) => task.status === "RUNNING")) {
+    return "Wait for proof";
+  }
+
+  return "Open case";
 }
 
 export function CaseList({
@@ -43,13 +65,19 @@ export function CaseList({
   initialStats: DashboardStats;
 }) {
   const router = useRouter();
-  const { cases, stats, setCases } = useDashboardPolling(initialCases, initialStats);
+  const { cases, stats, setCases, setStats } = useDashboardPolling(initialCases, initialStats);
   const [creating, setCreating] = useState(false);
 
-  const liveAgents = useMemo(
-    () => cases.reduce((sum, caseItem) => sum + caseItem.activeAgents, 0),
-    [cases]
-  );
+  async function refreshSnapshot() {
+    const refresh = await fetch("/api/cases", { cache: "no-store" });
+    if (!refresh.ok) {
+      return;
+    }
+
+    const payload = (await refresh.json()) as CasesPayload;
+    setCases(payload.cases);
+    setStats(payload.stats);
+  }
 
   async function createNewCase() {
     setCreating(true);
@@ -60,12 +88,8 @@ export function CaseList({
       }
 
       const payload = (await response.json()) as { caseId?: string };
+      await refreshSnapshot();
       if (payload.caseId) {
-        const refresh = await fetch("/api/cases", { cache: "no-store" });
-        if (refresh.ok) {
-          const nextPayload = (await refresh.json()) as CasesPayload;
-          setCases(nextPayload.cases);
-        }
         router.push(`/cases/${payload.caseId}`);
       }
     } finally {
@@ -73,160 +97,158 @@ export function CaseList({
     }
   }
 
+  const metricCards = useMemo(
+    () => [
+      {
+        label: "Claims opened",
+        value: cases.length,
+        note: "Retained matters in queue"
+      },
+      {
+        label: "Adjusters found",
+        value: cases.filter((caseItem) => Boolean(caseItem.insuranceClaim?.adjusterName)).length,
+        note: "Carrier contacts with proof"
+      },
+      {
+        label: "Avg. time to claim #",
+        value: stats.avgTimeToDemand,
+        note: "Demo operating target"
+      },
+      {
+        label: "Needs attorney review",
+        value: cases.filter((caseItem) => caseItem.status === "REVIEW_READY").length,
+        note: "Packets waiting on approval"
+      }
+    ],
+    [cases, stats.avgTimeToDemand]
+  );
+
   return (
-    <div className="space-y-6">
-      <header className="panel-card px-5 py-5 lg:px-6">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-3xl border border-white/8 bg-[var(--bg-elevated)] text-lg font-semibold tracking-[0.28em] text-white">
-              CR
-            </div>
+    <div className="space-y-8">
+      <header className="panel-card px-6 py-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-text-subtle">
+              Claims Desk
+            </p>
             <div>
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-                  ClaimRunner
-                </h1>
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-black/20 px-3 py-1.5 text-xs uppercase tracking-[0.22em] text-[var(--text-muted)]">
-                  <span className={`h-2 w-2 rounded-full ${liveAgents > 0 ? "bg-emerald-400 pulse-dot" : "bg-[var(--text-faint)]"}`} />
-                  {liveAgents > 0 ? "Live" : "Standby"}
-                </div>
-              </div>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--text-muted)]">
-                Legal operations mission control. Every automated step lands as a visible artifact, from intake to review-ready demand.
+              <h1 className="text-3xl font-semibold text-text">ClaimRunner</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-text-muted">
+                Post-retainer claim lookup for PI firms.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/demo"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-text-muted transition hover:border-border-strong hover:text-text"
+            >
+              Demo walkthrough
+            </Link>
+            <Link
+              href="/live-test"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-text-muted transition hover:border-border-strong hover:text-text"
+            >
+              Integration status
+            </Link>
             <button
               type="button"
               onClick={() => void createNewCase()}
-              className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
+              disabled={creating}
+              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
             >
-              <Plus className="h-4 w-4" />
-              {creating ? "Creating..." : "New Case"}
+              {creating ? <RefreshCcw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {creating ? "Starting lookup..." : "Start claim lookup"}
             </button>
-            <Link
-              href="/demo"
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/3 px-5 py-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/6"
-            >
-              <Shield className="h-4 w-4" />
-              Demo
-            </Link>
           </div>
         </div>
       </header>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: "Total cases", value: stats.totalCases },
-          { label: "Active agents", value: stats.activeAgents },
-          { label: "Avg. time to demand", value: stats.avgTimeToDemand },
-          { label: "Settled MTD", value: stats.settledMtd }
-        ].map((item) => (
-          <article key={item.label} className="panel-card p-5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
+        {metricCards.map((item) => (
+          <article key={item.label} className="panel-card px-5 py-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
               {item.label}
             </p>
-            <p className="mt-4 text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {String(item.value)}
-            </p>
+            <p className="mt-3 text-3xl font-semibold tracking-tight text-text">{String(item.value)}</p>
+            <p className="mt-2 text-sm text-text-muted">{item.note}</p>
           </article>
         ))}
       </section>
 
       <section className="panel-card overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b border-white/6 px-5 py-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
-              Case table
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
-              Active matters
-            </h2>
-          </div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-black/15 px-3 py-1.5 text-xs text-[var(--text-muted)]">
-            <Rows3 className="h-3.5 w-3.5" />
-            {cases.length} visible
-          </div>
-        </div>
-
         <div className="overflow-x-auto">
-          <div className="min-w-[1120px]">
-            <div className="grid grid-cols-[1.5fr_1.2fr_180px_110px_1.15fr_150px_120px] gap-4 border-b border-white/6 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-faint)]">
-              <span>Client</span>
-              <span>Accident</span>
-              <span>Status</span>
-              <span>Active</span>
-              <span>Insurance</span>
-              <span>Last updated</span>
-              <span>Actions</span>
-            </div>
-
-            <div className="divide-y divide-white/6">
-              {cases.map((caseItem) => {
-                const running = caseItem.tasks.some((task) => task.status === "RUNNING");
-                return (
-                  <button
-                    key={caseItem.id}
-                    type="button"
-                    onClick={() => router.push(`/cases/${caseItem.id}`)}
-                    className="group relative grid w-full grid-cols-[1.5fr_1.2fr_180px_110px_1.15fr_150px_120px] gap-4 px-5 py-4 text-left transition hover:bg-[var(--bg-elevated)]"
-                  >
-                    <span
-                      className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${running ? "bg-violet-400 pulse-dot" : "bg-transparent"}`}
-                    />
-
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                        {caseItem.clientName}
-                      </p>
-                      <p className="mt-1 truncate text-sm text-[var(--text-muted)]">
-                        {caseItem.email ?? caseItem.phone ?? "Contact pending"}
-                      </p>
+          <table className="w-full min-w-[960px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-border bg-surface-muted/55 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-subtle">
+                <th className="px-6 py-4">Client</th>
+                <th className="px-6 py-4">Carrier</th>
+                <th className="px-6 py-4">Claim #</th>
+                <th className="px-6 py-4">Adjuster</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4">Last proof</th>
+                <th className="px-6 py-4 text-right">Next action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {cases.map((caseItem, index) => (
+                <motion.tr
+                  key={caseItem.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.03 }}
+                  onClick={() => router.push(`/cases/${caseItem.id}`)}
+                  className="group cursor-pointer bg-white/0 transition hover:bg-surface-muted/35"
+                >
+                  <td className="px-6 py-5">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-text">{caseItem.clientName}</p>
+                      <p className="text-sm text-text-muted">{caseItem.phone ?? caseItem.email ?? "No contact on file"}</p>
                     </div>
-
-                    <div className="min-w-0">
-                      <p className="text-sm text-[var(--text-primary)]">{formatDate(caseItem.accidentDate)}</p>
-                      <p className="mt-1 truncate text-sm text-[var(--text-muted)]">
-                        {caseItem.accidentLocation ?? "Location pending"}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center">
-                      <StatusBadge status={caseItem.status} pulse={running} />
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full ${running ? "bg-violet-400 pulse-dot" : "bg-[var(--text-faint)]"}`} />
-                      <span className="text-sm text-[var(--text-primary)]">{caseItem.activeAgents}</span>
-                    </div>
-
-                    <div className="min-w-0">
-                      <p className="truncate text-sm text-[var(--text-primary)]">
-                        {caseItem.insuranceCarrier ?? "Carrier pending"}
-                      </p>
-                      <p className="mt-1 truncate text-sm text-[var(--text-muted)]">
-                        {caseItem.insuranceClaim?.claimNumber ?? "No claim number"}
-                      </p>
-                    </div>
-
-                    <div className="text-sm text-[var(--text-muted)]">
-                      {formatShortDateTime(caseItem.updatedAt)}
-                    </div>
-
-                    <div className="flex items-center">
-                      <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-[var(--text-primary)] transition group-hover:border-white/20">
-                        Open
-                        <ArrowRight className="h-4 w-4" />
+                  </td>
+                  <td className="px-6 py-5 text-sm text-text-muted">
+                    {caseItem.insuranceCarrier ?? "Pending carrier"}
+                  </td>
+                  <td className="px-6 py-5 text-sm font-medium text-text">
+                    {caseItem.insuranceClaim?.claimNumber ?? "Pending"}
+                  </td>
+                  <td className="px-6 py-5 text-sm text-text-muted">
+                    {caseItem.insuranceClaim?.adjusterName ?? "Pending"}
+                  </td>
+                  <td className="px-6 py-5">
+                    <StatusBadge status={caseItem.status} pulse={caseItem.tasks.some((task) => task.status === "RUNNING")} />
+                  </td>
+                  <td className="px-6 py-5 text-sm text-text-muted">
+                    {formatShortDateTime(caseItem.lastEventAt || caseItem.updatedAt)}
+                  </td>
+                  <td className="px-6 py-5">
+                    <div className="flex justify-end">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition",
+                          "group-hover:border-border-strong"
+                        )}
+                      >
+                        {getNextAction(caseItem)}
+                        <ArrowRight className="h-4 w-4 text-text-subtle" />
                       </span>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  </td>
+                </motion.tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+
+        {cases.length === 0 ? (
+          <div className="px-6 py-16 text-center">
+            <p className="text-base font-semibold text-text">No claim lookups yet.</p>
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-text-muted">
+              Start with a retained client and ClaimRunner will call the carrier for claim number and adjuster.
+            </p>
+          </div>
+        ) : null}
       </section>
     </div>
   );

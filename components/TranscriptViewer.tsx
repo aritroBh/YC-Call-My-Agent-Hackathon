@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Database, Search, Sparkles } from "lucide-react";
+import { ChevronDown, Database, Search } from "lucide-react";
 import type { CaseDetail } from "@/lib/types";
-import { formatDateTime, formatElapsed, highlightFactKeys } from "@/lib/ui";
+import { formatDateTime, highlightFactKeys } from "@/lib/ui";
+import { cn } from "@/lib/utils";
 
 type SearchResult = {
   transcriptId: string;
@@ -43,12 +44,9 @@ export function TranscriptViewer({
 
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/cases/${caseItem.id}/search?q=${encodeURIComponent(query)}`,
-        {
-          cache: "no-store"
-        }
-      );
+      const response = await fetch(`/api/cases/${caseItem.id}/search?q=${encodeURIComponent(query)}`, {
+        cache: "no-store"
+      });
       const payload = (await response.json()) as { results: SearchResult[] };
       setResults(payload.results);
     } finally {
@@ -58,10 +56,10 @@ export function TranscriptViewer({
 
   return (
     <section className="space-y-4">
-      <div className="panel-card p-5">
-        <div className="flex flex-col gap-3 lg:flex-row">
+      <div className="panel-card px-6 py-6">
+        <div className="flex flex-col gap-4 lg:flex-row">
           <label className="relative flex-1">
-            <Search className="pointer-events-none absolute left-4 top-4 h-4 w-4 text-[var(--text-faint)]" />
+            <Search className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-text-subtle" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -70,60 +68,55 @@ export function TranscriptViewer({
                   void runSearch();
                 }
               }}
-              placeholder="Search transcripts..."
-              className="w-full rounded-2xl border border-[var(--border)] bg-[var(--bg-input)] px-11 py-3 text-sm text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+              placeholder="Search transcript proof, claim number, adjuster, or provider"
+              className="w-full rounded-lg border border-border bg-white px-11 py-3 text-sm text-text outline-none transition placeholder:text-text-subtle focus:border-accent"
             />
           </label>
           <button
             type="button"
             onClick={() => void runSearch()}
-            className="rounded-2xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
+            className="rounded-lg bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
           >
-            {loading ? "Searching..." : "Search"}
+            {loading ? "Searching..." : "Search proof"}
           </button>
         </div>
 
-        <div className="mt-3 flex items-center gap-2">
-          <Sparkles className="h-3 w-3 text-[var(--text-faint)]" />
-          <span className="text-[10px] uppercase tracking-[0.15em] text-[var(--text-faint)]">
-            Moss search
-          </span>
-          <span className="text-[var(--text-faint)]">·</span>
-          <Database className="h-3 w-3 text-[var(--text-faint)]" />
-          <span className="text-[10px] uppercase tracking-[0.15em] text-[var(--text-faint)]">
-            DB fallback
-          </span>
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-text-subtle">
+          <span className="rounded-full border border-border bg-surface-muted px-3 py-1">Moss search if available</span>
+          <span className="rounded-full border border-border bg-surface-muted px-3 py-1">DB fallback when Moss is unavailable</span>
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          {highlightedFacts.slice(0, 8).map((fact) => (
-            <div
-              key={`${fact.transcriptId}-${fact.key}`}
-              className="rounded-full border border-white/8 bg-white/4 px-3 py-2 text-xs text-[var(--text-muted)]"
-            >
-              <span className="font-semibold text-[var(--text-primary)]">{fact.key}</span>
-              {" "}
-              {fact.value}
-            </div>
-          ))}
-        </div>
+        {highlightedFacts.length > 0 ? (
+          <div className="mt-5 flex flex-wrap gap-2">
+            {highlightedFacts.slice(0, 8).map((fact) => (
+              <div
+                key={`${fact.transcriptId}-${fact.key}`}
+                className="rounded-full border border-border bg-white px-3 py-1.5 text-xs text-text-muted"
+              >
+                <span className="font-medium text-text">{fact.key}</span>
+                {" "}
+                {fact.value}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {results.length > 0 ? (
-        <div className="panel-card p-5">
+        <div className="panel-card px-6 py-6">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">Search hits</h2>
-            <span className="text-xs text-[var(--text-faint)]">{results.length} matches</span>
+            <h2 className="text-lg font-semibold text-text">Search hits</h2>
+            <span className="text-xs text-text-subtle">{results.length} matches</span>
           </div>
           <div className="mt-4 space-y-3">
             {results.map((result) => (
-              <article key={result.transcriptId} className="panel-elevated p-4">
+              <article key={result.transcriptId} className="panel-elevated px-4 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-[var(--text-primary)]">{result.participant}</p>
-                  <p className="text-xs text-[var(--text-faint)]">{formatDateTime(result.createdAt)}</p>
+                  <p className="text-sm font-semibold text-text">{result.participant}</p>
+                  <p className="text-xs text-text-subtle">{formatDateTime(result.createdAt)}</p>
                 </div>
                 <div
-                  className="mt-2 break-words text-sm leading-6 text-[var(--text-muted)]"
+                  className="mt-2 break-words text-sm leading-6 text-text-muted"
                   dangerouslySetInnerHTML={{
                     __html: result.highlightedSnippet ?? result.snippet
                   }}
@@ -139,55 +132,69 @@ export function TranscriptViewer({
           const open = expanded[transcript.id] ?? false;
           const facts = highlightFactKeys(transcript.extractedData);
           return (
-            <article key={transcript.id} className="panel-card overflow-hidden p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="truncate text-base font-semibold text-[var(--text-primary)]">
-                    {transcript.participant}
-                  </h3>
-                  <p className="mt-1 text-sm text-[var(--text-muted)]">
-                    {transcript.direction} | {formatElapsed(transcript.createdAt, transcript.createdAt)} | {transcript.durationSeconds}s
-                    {transcript.callId ? <span className="ml-2 font-mono text-xs text-[var(--text-faint)]">ID: {transcript.callId}</span> : null}
-                  </p>
+            <article key={transcript.id} className="panel-card overflow-hidden">
+              <div className="px-5 py-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-base font-semibold text-text">{transcript.participant}</h3>
+                    <p className="mt-1 text-sm text-text-muted">
+                      {transcript.direction} call
+                      {transcript.callId ? (
+                        <span className="ml-2 font-mono text-xs text-text-subtle">{transcript.callId}</span>
+                      ) : null}
+                    </p>
+                  </div>
+                  <p className="text-xs text-text-subtle">{formatDateTime(transcript.createdAt)}</p>
                 </div>
-                <p className="text-xs text-[var(--text-faint)]">{formatDateTime(transcript.createdAt)}</p>
+
+                {facts.length > 0 ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {facts.map((fact) => (
+                      <div
+                        key={`${transcript.id}-${fact.key}`}
+                        className="rounded-full border border-info/12 bg-info-soft px-3 py-1.5 text-xs text-info"
+                      >
+                        {fact.key}: {fact.value}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
 
-              {facts.length > 0 ? (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {facts.map((fact) => (
-                    <div
-                      key={`${transcript.id}-${fact.key}`}
-                      className="rounded-full border border-violet-500/20 bg-violet-500/10 px-3 py-1.5 text-xs text-violet-100"
-                    >
-                      {fact.key}: {fact.value}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() =>
-                  setExpanded((current) => ({
-                    ...current,
-                    [transcript.id]: !open
-                  }))
-                }
-                className="mt-4 inline-flex items-center gap-2 text-sm text-[var(--text-primary)] hover:text-white"
-              >
-                <ChevronDown className={`h-4 w-4 transition ${open ? "rotate-180" : ""}`} />
-                {open ? "Hide full transcript" : "Show full transcript"}
-              </button>
+              <div className="border-t border-border bg-surface-muted/45 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpanded((current) => ({
+                      ...current,
+                      [transcript.id]: !open
+                    }))
+                  }
+                  className="inline-flex items-center gap-2 text-sm font-medium text-text transition hover:text-accent"
+                >
+                  <ChevronDown className={cn("h-4 w-4 transition", open ? "rotate-180" : "")} />
+                  {open ? "Hide full transcript" : "Show full transcript"}
+                </button>
+              </div>
 
               {open ? (
-                <div className="mt-4 panel-elevated whitespace-pre-wrap p-4 text-sm leading-7 text-[var(--text-muted)]">
-                  {transcript.transcript}
+                <div className="border-t border-border px-5 py-5">
+                  <div className="rounded-lg border border-border bg-white px-4 py-4 text-sm leading-7 text-text-muted">
+                    {transcript.transcript}
+                  </div>
                 </div>
               ) : null}
             </article>
           );
         })}
+
+        {caseItem.transcripts.length === 0 ? (
+          <div className="panel-card px-6 py-10 text-center">
+            <Database className="mx-auto h-6 w-6 text-text-subtle" />
+            <p className="mt-3 text-sm font-medium text-text">No transcript proof yet.</p>
+            <p className="mt-1 text-sm text-text-muted">Carrier and provider calls will appear here once recorded.</p>
+          </div>
+        ) : null}
       </div>
     </section>
   );

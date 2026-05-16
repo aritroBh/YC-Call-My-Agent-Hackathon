@@ -11,8 +11,8 @@ export default async function DemoPage() {
     process.env.NEXT_PUBLIC_AGENTPHONE_INBOUND_NUMBER ?? "(415) 555-ARIA";
 
   return (
-    <main className="min-h-screen px-4 py-6 lg:px-8">
-      <div className="mx-auto max-w-[1480px]">
+    <main className="min-h-screen px-4 py-8 lg:px-8">
+      <div className="mx-auto max-w-[1440px]">
         <DemoCallPanel initialCases={cases} inboundNumber={inboundNumber} />
       </div>
     </main>
